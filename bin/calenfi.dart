@@ -22,6 +22,7 @@ import 'package:calenfi/data/providers/conference/conference_provisioner.dart';
 import 'package:calenfi/data/repositories/account_repository.dart';
 import 'package:calenfi/data/repositories/contact_repository.dart';
 import 'package:calenfi/data/repositories/event_repository.dart';
+import 'package:calenfi/data/repositories/event_sequence_repository.dart';
 import 'package:calenfi/data/notes/notes_sync.dart';
 import 'package:calenfi/data/repositories/notes_repository.dart';
 import 'package:calenfi/domain/models/account.dart';
@@ -66,6 +67,15 @@ Future<void> main(List<String> argv) async {
 
   try {
     switch (command) {
+      case 'usage-timing':
+        _ok({'timing': await EventSequenceRepository(db).timingSummary(),
+          'remoteTimeMeaning': 'first detected locally, not provider creation time'});
+      case 'usage-sequence':
+        final rows = await EventSequenceRepository(db).read(
+          afterId: int.parse(flags['after-id'] ?? '0'),
+          limit: int.parse(flags['limit'] ?? '1000'),
+        );
+        _ok({'events': rows, 'nextAfterId': rows.isEmpty ? null : rows.last['id']});
       case 'agenda':
         await _agenda(events, NotesRepository(db), flags);
       case 'busy':
@@ -772,6 +782,8 @@ void _printUsage() {
 Calenfi Agent CLI — JSON-интерфейс к локальному календарю.
 
 Команды:
+  usage-sequence [--after-id N] [--limit N]             журнал открытий и изменений
+  usage-timing                                        сводка времени обнаружения/назначения
   agenda    --from ISO --to ISO [--include-cancelled]   список встреч
   busy      --from ISO --to ISO                          интервалы занятости (free/busy)
   freeslots --from ISO --to ISO --duration MIN [--day-start 10 --day-end 20]

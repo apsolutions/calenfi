@@ -7,6 +7,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:calenfi/data/providers/calendar/caldav/ics.dart';
 import 'package:calenfi/data/providers/calendar/caldav/caldav_provider.dart';
 import 'package:calenfi/domain/models/account.dart';
 import 'package:calenfi/domain/models/calendar.dart';
@@ -389,6 +390,88 @@ END:VCALENDAR''';
     expect(put.body, contains('SUMMARY:Перенесённый экземпляр'));
     expect(updated.id, occurrence.id);
     expect(updated.source.etag, 'updated-etag');
+  });
+
+  test('DURATION задаёт фактический конец события при чтении', () {
+    const ics = '''BEGIN:VCALENDAR\r
+BEGIN:VEVENT\r
+UID:duration-series\r
+DTSTART:20261030T150000Z\r
+DURATION:PT1H30M\r
+RRULE:FREQ=DAILY;COUNT=3\r
+SUMMARY:Серия с duration\r
+END:VEVENT\r
+END:VCALENDAR''';
+
+    final event = parseIcs(ics).single;
+
+    expect(event.startUtc, DateTime.utc(2026, 10, 30, 15));
+    expect(event.endUtc, DateTime.utc(2026, 10, 30, 16, 30));
+  });
+
+  test('правка длительности всей серии заменяет старый DURATION', () async {
+    const ics = '''BEGIN:VCALENDAR\r
+BEGIN:VEVENT\r
+UID:duration-series\r
+DTSTAMP:20261020T120000Z\r
+DTSTART:20261020T150000Z\r
+DURATION:PT1H\r
+RRULE:FREQ=DAILY;COUNT=20\r
+SUMMARY:Серия с duration\r
+END:VEVENT\r
+END:VCALENDAR''';
+    final adapter = _RecordingAdapter(
+      (options) => options.method == 'GET'
+          ? ResponseBody.fromString(
+              ics,
+              200,
+              headers: {
+                'etag': ['duration-etag'],
+              },
+            )
+          : ResponseBody.fromString('', 204),
+    );
+    final provider = CalDavProvider(
+      account: account,
+      password: 'x',
+      dio: _dioWith(adapter),
+    );
+    final recurrenceId = DateTime.utc(
+      2026,
+      10,
+      30,
+      15,
+    ).millisecondsSinceEpoch.toString();
+    final occurrence = CalendarEvent(
+      id: 'acc-yandex:events-10922764:duration-series:$recurrenceId',
+      calendarId: calendar.id,
+      title: 'Серия с duration',
+      startUtc: DateTime.utc(2026, 10, 30, 15),
+      endUtc: DateTime.utc(2026, 10, 30, 16, 30),
+      recurrenceRule: 'FREQ=DAILY;COUNT=20',
+      recurrenceId: recurrenceId,
+      source: const EventSource(
+        accountId: 'acc-yandex',
+        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+        providerEventId: href,
+        etag: 'stale-duration-etag',
+      ),
+    );
+
+    await provider.updateEvent(
+      account,
+      occurrence,
+      scope: RecurrenceScope.all,
+      originalStartUtc: DateTime.utc(2026, 10, 30, 15),
+    );
+
+    final put = adapter.requests.lastWhere(
+      (request) => request.method == 'PUT',
+    );
+    expect(put.body, contains('DTSTART:20261020T150000Z'));
+    expect(put.body, contains('DTEND:20261020T163000Z'));
+    expect(put.body, contains('RRULE:FREQ=DAILY;COUNT=20'));
+    expect(put.body, isNot(contains('DURATION:')));
   });
 
   // Жалоба: «у повторяющихся событий нельзя менять периодичность». Новое

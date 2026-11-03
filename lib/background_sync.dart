@@ -122,9 +122,21 @@ Future<int> syncDueAccounts(ProviderContainer container) async {
     }
   }
   await engine.whenIdle();
-  final next = all.any((a) => a.refresh.effectiveInterval != Duration.zero)
-      ? (await usage.plan(DateTime.now().toUtc())).nextWake(DateTime.now())
-      : null;
+  final after = DateTime.now();
+  final refreshedPlan = await usage.plan(after.toUtc());
+  final refreshedRuns = await usage.latestSuccessful();
+  DateTime? next;
+  for (final a in await repo.allAccounts()) {
+    final candidate = refreshedPlan.nextCheck(
+      now: after,
+      normalInterval: a.refresh.effectiveInterval,
+      lastStarted: refreshedRuns[a.id]?.started,
+      lastFinished: a.lastSyncUtc,
+    );
+    if (candidate != null && (next == null || candidate.isBefore(next))) {
+      next = candidate;
+    }
+  }
   await schedulePredictiveWake(next);
   await container.read(notesSyncProvider).sync();
   return started;

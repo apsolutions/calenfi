@@ -10,6 +10,7 @@ import '../../domain/providers/calendar_provider.dart';
 import '../../services/dedup_engine.dart';
 import '../local/db/database.dart';
 import '../mappers/event_mapper.dart';
+import 'event_sequence_repository.dart';
 
 /// Доступ к событиям в локальной БД + дедуп для UI (docs/architecture.md §3/§10).
 class EventRepository {
@@ -107,6 +108,11 @@ class EventRepository {
           final current = await getById(id);
           event = event.withLocalId(id).copyWith(source: current!.source);
         }
+        if (dirty) {
+          final previous = await (_db.select(_db.events)
+            ..where((e) => e.id.equals(id))).getSingleOrNull();
+          await EventSequenceRepository(_db).local(event, previous);
+        }
         await _db
             .into(_db.events)
             .insertOnConflictUpdate(_mapper.toCompanion(event, dirty: dirty));
@@ -201,6 +207,8 @@ class EventRepository {
     Set<String> keepIds = const {},
   }) async {
     await _db.transaction(() async {
+      final sequence = EventSequenceRepository(_db);
+      final beforePull = await sequence.snapshot(calendarId);
       // Read protection at commit time, not before the network await. Staged
       // edits have no outbox entry yet, but must also survive refresh.
       protectedIds = {
@@ -286,6 +294,8 @@ class EventRepository {
         }
         await q.go();
       }
+      await sequence.pulled(calendarId, beforePull,
+        sources: {for (final e in upserts) e.id: e.source});
     });
   }
 

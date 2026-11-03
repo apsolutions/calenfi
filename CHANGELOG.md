@@ -6,6 +6,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.30] - 2026-11-03
+
+### Added
+- Preserve provider-reported creation/modification timestamps separately from
+  device discovery. Schedule the configured polling deadline independently of
+  predictions, and issue a durable one-time Android catch-up alert for recently
+  discovered/rescheduled meetings whose enabled reminder was missed.
+- Device-local event sequence for openings, local scheduling actions and
+  observed remote changes, with explicit initial-import and pull boundaries.
+  CLI sequence export and timing summaries separate discovery from creation.
+- Predictive refresh now combines two independent strong signals: every
+  upcoming meeting start, including with no usage history, and the existing
+  personal weekday/time pattern. Repeated meeting-relative openings can add an
+  earlier calibrated access point; calendar contents and usage remain local.
+
+### Fixed
+- Decode CalDAV REPORT XML, ICS and recurring instances off the UI isolate,
+  including timezone initialization in the worker, so parsing does not block
+  interaction while calendars synchronize.
+- Day/week columns reserve a separate creation strip on their right edge.
+  Drawing there creates overlapping meetings even in move mode, independently
+  of existing cards' move and resize handles.
+- CalDAV recurring edits that change both start and end now preserve the edited
+  duration in the series update instead of leaving later occurrences at the old
+  length.
+
+### Tests
+- Meeting-relative prediction calibration, minimum evidence and filtering of
+  free-time events, plus CalDAV duration edits for recurring series.
+- Event sequence and catch-up reminder persistence, background CalDAV decoding,
+  and creation-strip gestures without moving or resizing existing meetings.
+
 ## [0.3.29] - 2026-10-23
 
 ### Fixed

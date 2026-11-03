@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 import 'package:rrule/rrule.dart';
 import 'package:timezone/timezone.dart' as tz;
+import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:xml/xml.dart';
 
 import '../../../../domain/models/account.dart';
@@ -263,7 +265,23 @@ class CalDavProvider
       data: body,
       options: _requestOptions('REPORT', headers: {'Depth': '1'}),
     );
-    final doc = XmlDocument.parse(resp.data.toString());
+    return decodeReportInBackground(resp.data.toString(), acc, cal, range);
+  }
+
+  /// Only immutable input data crosses the isolate boundary, never Dio,
+  /// database connections or the provider (which holds credentials).
+  @visibleForTesting
+  static Future<List<CalendarEvent>> decodeReportInBackground(
+    String xml, Account acc, Calendar cal, DateRange range,
+  ) => Isolate.run(() {
+    tzdata.initializeTimeZones();
+    return _decodeReport(xml, acc, cal, range);
+  });
+
+  static List<CalendarEvent> _decodeReport(
+    String xml, Account acc, Calendar cal, DateRange range,
+  ) {
+    final doc = XmlDocument.parse(xml);
     final resourcesByUid = <String, List<_CalDavResource>>{};
     for (final r in doc.findAllElements('response', namespace: 'DAV:')) {
       final parsed = _completeCalendarResponse(r);
@@ -770,6 +788,9 @@ class CalDavProvider
       'SEQUENCE',
       'DTSTART',
       'DTEND',
+      // RFC 5545 allows DURATION instead of DTEND, but never both. Generated
+      // updates use DTEND, so an old DURATION must not survive the merge.
+      'DURATION',
       'SUMMARY',
       'RRULE',
       'LOCATION',
@@ -1544,7 +1565,7 @@ class CalDavProvider
   /// Разворачивает мастер и накладывает серверные RECURRENCE-ID exceptions.
   /// Без overlay перенесённый экземпляр появлялся дважды: старое время снова
   /// генерировалось из RRULE, а exception терял свой стабильный локальный id.
-  List<CalendarEvent> _expandResource(
+  static List<CalendarEvent> _expandResource(
     Account acc,
     Calendar cal,
     _CalDavResource resource,
@@ -1620,7 +1641,7 @@ class CalDavProvider
       end.isAfter(range.startUtc) && start.isBefore(range.endUtc);
 
   /// Разворачивает VEVENT в экземпляры внутри [range] (повторы RRULE, FR-E6).
-  List<CalendarEvent> _expand(
+  static List<CalendarEvent> _expand(
     Account acc,
     Calendar cal,
     VEvent v,
@@ -1757,7 +1778,7 @@ class CalDavProvider
   CalendarEvent buildEventForTest(Account acc, Calendar cal, VEvent v) =>
       _build(acc, cal, v, 'href', null, v.startUtc, v.endUtc, null);
 
-  CalendarEvent _build(
+  static CalendarEvent _build(
     Account acc,
     Calendar cal,
     VEvent v,
@@ -1842,6 +1863,8 @@ class CalDavProvider
         calendarId: cal.id,
         providerEventId: href,
         etag: etag,
+        createdUtc: v.createdUtc,
+        modifiedUtc: v.lastModifiedUtc,
       ),
     );
   }

@@ -31,8 +31,8 @@ its local data.
   UI is instant and works offline, changes sync in the background.
 - **Reliable editing** — queued edits retain their order and contents during
   refreshes and uploads; failed saves remain pending and show an account error.
-- **Predictive refresh** — learns weekday/time patterns from local opening
-  history and starts syncing ahead of likely openings.
+- **Predictive refresh** — uses both upcoming meeting starts and weekday/time
+  patterns learned from local opening history to sync ahead of likely openings.
 - **Smart deduplication** — identical events shared across calendars collapse
   into one, with a toggle to keep every copy separate.
 - **Move & resize** — drag to reschedule, drag edges to change duration on
@@ -80,6 +80,12 @@ Older habits lose weight only when newer days of actual use appear:
 - The last 56 observed days are retained, rather than the last 56 calendar days.
   Day boundaries for weighting are UTC; predicted windows use the local
   weekday/time recorded at opening.
+- Every upcoming visible, timed, busy meeting is a strong prediction signal on
+  its own, even without opening history: Calenfi schedules a refresh to finish
+  by its start. Openings near meetings can add an earlier personal access point
+  after the same offset was observed on at least two different days. Cancelled,
+  declined, hidden, free-time and all-day events do not train or trigger this
+  signal.
 
 The model targets 95% coverage of weighted observations. This is not a measured
 95% guarantee for future openings, particularly with only one observation.
@@ -88,6 +94,38 @@ still applies outside predicted windows; manual-only accounts stay manual.
 Android uses WorkManager for background wakeups, which the OS may delay.
 Desktop predictions require the app to remain running; network availability and
 system sleep also affect freshness.
+
+The device also keeps a chronological `usage_sequence` (up to 180 days or
+100,000 records) of app openings, local creation/rescheduling, first remote
+discovery, remote time/state changes and successful pull boundaries. Records
+contain identifiers and timing, not titles, descriptions or attendees. Initial
+imports are marked `baseline`; cache eviction is not labelled cancellation.
+Remote observation time is **not** provider creation time. Provider-reported
+creation/modification timestamps are retained separately when supplied by
+Google, Graph, EWS or CalDAV (CREATED/LAST-MODIFIED; DTSTAMP is not substituted).
+These describe the provider's item, not necessarily when the organizer sent
+the invitation or when an occurrence was scheduled. Repeated unchanged pulls add only a
+pull boundary. Existing opening history is not backfilled with guessed events.
+
+`usage-sequence --after-id 0 --limit 1000` exports ordered JSON pages through
+the Calenfi CLI; pass `nextAfterId` to the next page until it is empty.
+`usage-timing` reports separate local-action/discovery counts by weekday/hour
+of observation, weekday/hour of meeting start and lead-time bucket. Initial
+imports, all-day events and recurring occurrences are excluded from arrival
+counts. These are descriptive observations, not a trained joint prediction
+model; delayed polling, identity changes and newly exposed calendar windows
+can bias remote first-discovery counts. Both commands use the local database
+without accessing credentials.
+
+Unknown last-minute meetings are covered by the configured polling interval
+even when there are no predicted openings. Android gets an explicit next
+poll request as well as its periodic worker; the OS can still delay execution.
+When a recently discovered or rescheduled meeting has missed an enabled
+reminder, Android shows a one-time catch-up alert if the meeting has not ended
+and started no more than 15 minutes ago. Initial imports do not trigger these
+alerts. Delivery claims survive process restarts; a process crash between
+claim and notification submission can still lose the alert. Polling cannot
+guarantee advance notice for a meeting created between polls or while offline.
 
 ## Downloads
 

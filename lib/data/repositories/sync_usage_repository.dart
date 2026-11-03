@@ -1,6 +1,10 @@
+import 'package:drift/drift.dart';
+
 import '../../sync/usage_sync_plan.dart';
 import '../../domain/models/account.dart';
+import '../../domain/models/enums.dart';
 import '../local/db/database.dart';
+import 'event_sequence_repository.dart';
 
 /// Device-local usage only; no titles, attendees, tokens or remote telemetry.
 class SyncUsageRepository {
@@ -81,7 +85,10 @@ class SyncUsageRepository {
     final automatic = accounts
         .where((a) => a.refresh.effectiveInterval != Duration.zero)
         .toList();
-    if (automatic.isEmpty) return;
+    if (automatic.isEmpty) {
+      await EventSequenceRepository(db).opening(local);
+      return;
+    }
     final fresh = automatic.every((a) {
       final run = latest[a.id];
       return a.isHealthy &&
@@ -90,6 +97,7 @@ class SyncUsageRepository {
           !run.started.isAfter(now) &&
           now.difference(run.started) <= UsageSyncPlan.freshness;
     });
+    await EventSequenceRepository(db).opening(local, fresh: fresh);
     // Window focus churn (dialogs / notifications) is not a new opening.
     final previous = await db
         .customSelect('SELECT MAX(opened) AS last FROM sync_openings')
@@ -115,21 +123,68 @@ class SyncUsageRepository {
     final rows = await db
         .customSelect('SELECT * FROM sync_openings ORDER BY opened')
         .get();
-    return UsageSyncPlan.learn(
-      [
-        for (final r in rows)
-          CalendarOpening(
-            DateTime.fromMillisecondsSinceEpoch(
-              r.read<int>('opened'),
-              isUtc: true,
-            ),
-            r.read<int>('week_minute'),
-            r.read<int>('fresh') == 1,
+    final openings = [
+      for (final r in rows)
+        CalendarOpening(
+          DateTime.fromMillisecondsSinceEpoch(
+            r.read<int>('opened'),
+            isUtc: true,
           ),
-      ],
+          r.read<int>('week_minute'),
+          r.read<int>('fresh') == 1,
+        ),
+    ];
+    return UsageSyncPlan.learn(
+      openings,
       await timings(),
       now,
+      meetings: await _meetingStarts(openings, now),
     );
+  }
+
+  Future<List<DateTime>> _meetingStarts(
+    List<CalendarOpening> openings,
+    DateTime now,
+  ) async {
+    var firstOpening = now.toUtc();
+    if (openings.isNotEmpty) {
+      firstOpening = openings.first.at.toUtc();
+      for (final opening in openings.skip(1)) {
+        final at = opening.at.toUtc();
+        if (at.isBefore(firstOpening)) firstOpening = at;
+      }
+    }
+    final from = firstOpening.subtract(UsageSyncPlan.maximumAfterMeeting);
+    // A meeting just beyond the seven-day horizon can still imply an opening
+    // inside it when the learned offset is positive.
+    final to = now
+        .toUtc()
+        .add(UsageSyncPlan.meetingPredictionHorizon)
+        .add(UsageSyncPlan.maximumBeforeMeeting);
+    final selected = db.selectOnly(db.events, distinct: true)
+      ..addColumns([db.events.startUtc]);
+    final query =
+        selected.join([
+          innerJoin(
+            db.calendars,
+            db.calendars.id.equalsExp(db.events.calendarId),
+          ),
+        ])..where(
+          db.calendars.visible.equals(true) &
+              db.events.deletedRemotely.equals(false) &
+              db.events.allDay.equals(false) &
+              db.events.showAs.equals(ShowAs.busy.index) &
+              db.events.status.isNotIn([EventStatus.cancelled.index]) &
+              db.events.myResponse.isNotIn([ResponseStatus.declined.index]) &
+              db.events.startUtc.isBiggerOrEqualValue(from) &
+              db.events.startUtc.isSmallerOrEqualValue(to),
+        );
+    final result = await query.get();
+    return [
+      for (final row in result)
+        if (row.read(db.events.startUtc) case final DateTime start)
+          start.toUtc(),
+    ];
   }
 
   Future<void> _prune(DateTime now) async {

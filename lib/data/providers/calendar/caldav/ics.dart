@@ -23,6 +23,7 @@ class VEvent {
     this.sequence,
     this.dtStampUtc,
     this.lastModifiedUtc,
+    this.createdUtc,
   });
 
   final String uid;
@@ -64,6 +65,7 @@ class VEvent {
   final int? sequence;
   final DateTime? dtStampUtc;
   final DateTime? lastModifiedUtc;
+  final DateTime? createdUtc;
 }
 
 /// Вложение из строки `ATTACH`: ссылка плюс подписи из параметров.
@@ -173,8 +175,11 @@ VEvent? _build(
   final allDay = dtstart.params['VALUE'] == 'DATE';
   final start = _parseDate(dtstart);
   final dtend = p['DTEND'];
+  final duration = _tryParseDuration(p['DURATION']?.value);
   final end = dtend != null
       ? _parseDate(dtend)
+      : duration != null
+      ? start.add(duration)
       : start.add(allDay ? const Duration(days: 1) : const Duration(hours: 1));
 
   return VEvent(
@@ -200,6 +205,40 @@ VEvent? _build(
     sequence: int.tryParse(p['SEQUENCE']?.value.trim() ?? ''),
     dtStampUtc: _tryParseDate(p['DTSTAMP']),
     lastModifiedUtc: _tryParseDate(p['LAST-MODIFIED']),
+    createdUtc: _tryParseDate(p['CREATED']),
+  );
+}
+
+/// RFC 5545 duration used by CalDAV servers instead of DTEND.
+///
+/// VEVENT permits either DTEND or DURATION. Without this parser a valid
+/// `DURATION:PT1H30M` event silently looked one hour long, and editing the
+/// series could write a conflicting DTEND next to the old DURATION.
+Duration? _tryParseDuration(String? raw) {
+  if (raw == null) return null;
+  final match = RegExp(
+    r'^([+-])?P(?:(\d+)W|(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?)$',
+    caseSensitive: false,
+  ).firstMatch(raw.trim());
+  if (match == null) return null;
+
+  final values = [
+    for (var group = 2; group <= 6; group++)
+      match.group(group) == null ? null : int.tryParse(match.group(group)!),
+  ];
+  if (values.every((value) => value == null)) return null;
+
+  final sign = match.group(1) == '-' ? -1 : 1;
+  final weeks = values[0] ?? 0;
+  final days = values[1] ?? 0;
+  final hours = values[2] ?? 0;
+  final minutes = values[3] ?? 0;
+  final seconds = values[4] ?? 0;
+  return Duration(
+    days: sign * (weeks * 7 + days),
+    hours: sign * hours,
+    minutes: sign * minutes,
+    seconds: sign * seconds,
   );
 }
 

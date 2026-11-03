@@ -186,11 +186,20 @@ final periodicSyncProvider = Provider<void>((ref) {
     final latest = await repo.latestSuccessful();
     if (disposed) return;
     if (opening) {
+      final meetingOffset = plan.meetingOpeningOffset;
+      final meetingOffsetLabel = meetingOffset == null
+          ? 'только начало встречи'
+          : meetingOffset == Duration.zero
+          ? 'к началу встречи'
+          : '${meetingOffset.inMinutes} мин до начала';
       DiagLog.instance.add(
         'sync-plan',
         'открытий: ${plan.sampleCount}; покрытие модели: ${(plan.modelCoverage * 100).toStringAsFixed(1)}%; '
             'фактически свежих ≤2 мин: ${plan.observedFreshFraction == null ? "нет данных" : "${(plan.observedFreshFraction! * 100).toStringAsFixed(1)}%"}; '
-            'время синка p95: ${plan.lead.inSeconds} с',
+            'время синка p95: ${plan.lead.inSeconds} с; '
+            'будущих встреч: ${plan.upcomingMeetingCount}; '
+            'открытий около встреч: ${plan.meetingSampleCount} за ${plan.meetingDayCount} дн.; '
+            'типичный сдвиг: $meetingOffsetLabel',
       );
     }
     final foreground =
@@ -207,9 +216,18 @@ final periodicSyncProvider = Provider<void>((ref) {
         unawaited(engine.syncAccount(a));
       }
     }
-    final next = all.any((a) => a.refresh.effectiveInterval != Duration.zero)
-        ? plan.nextWake(now)
-        : null;
+    DateTime? next;
+    for (final a in all) {
+      final candidate = plan.nextCheck(
+        now: now,
+        normalInterval: a.refresh.effectiveInterval,
+        lastStarted: latest[a.id]?.started,
+        lastFinished: a.lastSyncUtc,
+      );
+      if (candidate != null && (next == null || candidate.isBefore(next))) {
+        next = candidate;
+      }
+    }
     predictionTimer?.cancel();
     if (next != null) {
       predictionTimer = Timer(next.difference(now), () => syncDue());

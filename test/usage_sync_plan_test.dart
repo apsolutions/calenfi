@@ -3,6 +3,7 @@ import 'package:calenfi/data/repositories/sync_usage_repository.dart';
 import 'package:calenfi/data/local/db/database.dart';
 import 'package:calenfi/domain/models/account.dart';
 import 'package:calenfi/domain/models/enums.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,7 +14,8 @@ void main() {
   UsageSyncPlan learn(
     List<CalendarOpening> samples, {
     List<SyncTiming> runs = const [],
-  }) => UsageSyncPlan.learn(samples, runs, monday.toUtc());
+    List<DateTime> meetings = const [],
+  }) => UsageSyncPlan.learn(samples, runs, monday.toUtc(), meetings: meetings);
 
   test('cold start has no invented 95% guarantee and uses 120-second lead', () {
     final plan = learn([]);
@@ -22,6 +24,43 @@ void main() {
     expect(plan.observedFreshFraction, isNull);
     expect(plan.lead, const Duration(minutes: 2));
     expect(plan.nextWake(monday), isNull);
+  });
+  test('unpredicted meetings are covered by a fixed polling deadline', () {
+    final plan = learn([]);
+    final last = monday.subtract(const Duration(minutes: 4));
+    expect(
+      plan.nextCheck(
+        now: monday,
+        normalInterval: const Duration(minutes: 5),
+        lastStarted: last,
+        lastFinished: monday,
+      ),
+      monday.add(const Duration(minutes: 1)),
+    );
+    expect(plan.nextCheck(now: monday, normalInterval: Duration.zero), isNull);
+    expect(
+      plan.nextCheck(now: monday, normalInterval: const Duration(minutes: 15)),
+      monday.add(const Duration(minutes: 1)),
+    );
+    expect(
+      plan.needsRefresh(
+        now: monday,
+        normalInterval: const Duration(minutes: 5),
+        lastStarted: monday.subtract(const Duration(minutes: 6)),
+        lastFinished: monday,
+      ),
+      isTrue,
+    );
+  });
+  test('an upcoming meeting is a strong signal without opening history', () {
+    final plan = learn([], meetings: [monday.add(const Duration(hours: 1))]);
+
+    expect(plan.sampleCount, 0);
+    expect(plan.meetingOpeningOffset, isNull);
+    expect(plan.upcomingMeetingCount, 1);
+    expect(plan.activeAt(monday.add(const Duration(minutes: 57))), isTrue);
+    expect(plan.activeAt(monday.add(const Duration(minutes: 56))), isFalse);
+    expect(plan.nextWake(monday), monday.add(const Duration(minutes: 57)));
   });
   test('weekday/time windows cover 95% of smoothed observations', () {
     final plan = learn([
@@ -192,6 +231,39 @@ void main() {
       );
     },
   );
+  test('meeting schedule learns a robust offset from multiple days', () {
+    final firstMeeting = monday.subtract(const Duration(days: 14));
+    final secondMeeting = monday.subtract(const Duration(days: 7));
+    final futureMeeting = monday.add(const Duration(hours: 1));
+    final plan = learn(
+      [
+        opening(firstMeeting.subtract(const Duration(minutes: 10))),
+        opening(secondMeeting.subtract(const Duration(minutes: 10))),
+      ],
+      meetings: [firstMeeting, secondMeeting, futureMeeting],
+    );
+
+    expect(plan.meetingOpeningOffset, const Duration(minutes: 10));
+    expect(plan.meetingSampleCount, 2);
+    expect(plan.meetingDayCount, 2);
+    expect(plan.upcomingMeetingCount, 1);
+    expect(plan.activeAt(monday.add(const Duration(minutes: 47))), isTrue);
+    expect(plan.activeAt(monday.add(const Duration(minutes: 46))), isFalse);
+    expect(plan.nextWake(monday), monday.add(const Duration(minutes: 47)));
+  });
+  test('one day cannot calibrate but meeting start remains predicted', () {
+    final previousMeeting = monday.subtract(const Duration(days: 7));
+    final plan = learn(
+      [opening(previousMeeting.subtract(const Duration(minutes: 10)))],
+      meetings: [previousMeeting, monday.add(const Duration(hours: 1))],
+    );
+
+    expect(plan.meetingSampleCount, 1);
+    expect(plan.meetingDayCount, 1);
+    expect(plan.meetingOpeningOffset, isNull);
+    expect(plan.upcomingMeetingCount, 1);
+    expect(plan.nextWake(monday), monday.add(const Duration(minutes: 57)));
+  });
 
   test('a single new opening after a long pause preserves the old habit', () {
     final old = opening(monday.subtract(const Duration(days: 210)));
@@ -301,6 +373,122 @@ void main() {
         expect(plan.observedFreshFraction, 1);
       },
     );
+    test(
+      'repository calibrates predictions from visible busy meetings',
+      () async {
+        await db
+            .into(db.accounts)
+            .insert(
+              AccountsCompanion.insert(
+                id: 'a',
+                provider: ProviderType.google,
+                displayName: 'A',
+                email: 'a@example.test',
+              ),
+            );
+        await db
+            .into(db.calendars)
+            .insert(
+              CalendarsCompanion.insert(
+                id: 'c',
+                accountId: 'a',
+                name: 'Calendar',
+                color: 0,
+              ),
+            );
+        final firstMeeting = monday.subtract(const Duration(days: 14));
+        final secondMeeting = monday.subtract(const Duration(days: 7));
+        final futureMeeting = monday.add(const Duration(hours: 1));
+        for (final (index, start) in [
+          firstMeeting,
+          secondMeeting,
+          futureMeeting,
+        ].indexed) {
+          await db
+              .into(db.events)
+              .insert(
+                EventsCompanion.insert(
+                  id: 'meeting-$index',
+                  calendarId: 'c',
+                  accountId: 'a',
+                  title: 'Meeting',
+                  startUtc: start.toUtc(),
+                  endUtc: start.add(const Duration(hours: 1)).toUtc(),
+                ),
+              );
+          if (index < 2) {
+            await db
+                .into(db.events)
+                .insert(
+                  EventsCompanion.insert(
+                    id: 'free-decoy-$index',
+                    calendarId: 'c',
+                    accountId: 'a',
+                    title: 'Free',
+                    startUtc: start
+                        .subtract(const Duration(minutes: 8))
+                        .toUtc(),
+                    endUtc: start.add(const Duration(minutes: 2)).toUtc(),
+                    showAs: const Value(ShowAs.free),
+                  ),
+                );
+          }
+        }
+        await repo.recordOpening(
+          firstMeeting.subtract(const Duration(minutes: 10)),
+          [account],
+        );
+        await repo.recordOpening(
+          secondMeeting.subtract(const Duration(minutes: 10)),
+          [account],
+        );
+
+        final plan = await repo.plan(monday.toUtc());
+        expect(plan.meetingOpeningOffset, const Duration(minutes: 10));
+        expect(plan.meetingSampleCount, 2);
+        expect(plan.nextWake(monday), monday.add(const Duration(minutes: 47)));
+      },
+    );
+    test('repository uses future meetings before any opening exists', () async {
+      await db
+          .into(db.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              id: 'a',
+              provider: ProviderType.google,
+              displayName: 'A',
+              email: 'a@example.test',
+            ),
+          );
+      await db
+          .into(db.calendars)
+          .insert(
+            CalendarsCompanion.insert(
+              id: 'c',
+              accountId: 'a',
+              name: 'Calendar',
+              color: 0,
+            ),
+          );
+      final meeting = monday.add(const Duration(hours: 1));
+      await db
+          .into(db.events)
+          .insert(
+            EventsCompanion.insert(
+              id: 'meeting',
+              calendarId: 'c',
+              accountId: 'a',
+              title: 'Meeting',
+              startUtc: meeting.toUtc(),
+              endUtc: meeting.add(const Duration(hours: 1)).toUtc(),
+            ),
+          );
+
+      final plan = await repo.plan(monday.toUtc());
+      expect(plan.sampleCount, 0);
+      expect(plan.upcomingMeetingCount, 1);
+      expect(plan.nextWake(monday), monday.add(const Duration(minutes: 57)));
+    });
     test('background runs during inactivity retain opening history', () async {
       await repo.recordOpening(monday, [account]);
       final later = monday.add(const Duration(days: 210));

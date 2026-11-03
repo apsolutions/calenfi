@@ -7,6 +7,7 @@ import '../domain/models/calendar.dart';
 import '../domain/models/calendar_event.dart';
 import '../domain/models/merged_event.dart';
 import 'diag_log.dart';
+import '../data/repositories/late_reminder_repository.dart';
 
 /// Локальные уведомления-напоминания о начале встреч (FR-N).
 ///
@@ -41,15 +42,19 @@ class NotificationService {
       onDidReceiveNotificationResponse: _onTap,
     );
 
-    final android13 = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android13 = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (askPermission) await android13?.requestNotificationsPermission();
-    await android13?.createNotificationChannel(const AndroidNotificationChannel(
-      _channelId,
-      _channelName,
-      description: 'Напоминания о начале встреч',
-      importance: Importance.max,
-    ));
+    await android13?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        _channelId,
+        _channelName,
+        description: 'Напоминания о начале встреч',
+        importance: Importance.max,
+      ),
+    );
     _ready = true;
   }
 
@@ -71,8 +76,10 @@ class NotificationService {
     if (!_supported) return false;
     try {
       if (!_ready) await init();
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       if (android == null) return false;
       await android.startForegroundService(
         _loginNotificationId,
@@ -97,8 +104,12 @@ class NotificationService {
       DiagLog.instance.add('login', 'служба переднего плана запущена');
       return true;
     } on Object catch (e, st) {
-      DiagLog.instance
-          .error('login', 'службу переднего плана запустить не удалось', e, st);
+      DiagLog.instance.error(
+        'login',
+        'службу переднего плана запустить не удалось',
+        e,
+        st,
+      );
       return false;
     }
   }
@@ -109,11 +120,16 @@ class NotificationService {
     try {
       await _plugin
           .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
+            AndroidFlutterLocalNotificationsPlugin
+          >()
           ?.stopForegroundService();
     } on Object catch (e, st) {
-      DiagLog.instance
-          .error('login', 'службу переднего плана остановить не удалось', e, st);
+      DiagLog.instance.error(
+        'login',
+        'службу переднего плана остановить не удалось',
+        e,
+        st,
+      );
     }
   }
 
@@ -139,11 +155,15 @@ class NotificationService {
     Duration horizon = const Duration(days: 7),
     int maxScheduled = 64,
     bool askPermission = true,
+    LateReminderRepository? lateReminders,
   }) async {
     if (!_supported) return;
     if (!_ready) await init(askPermission: askPermission);
 
-    await _plugin.cancelAll();
+    // Keep already displayed catch-up alerts visible across later syncs.
+    for (final pending in await _plugin.pendingNotificationRequests()) {
+      await _plugin.cancel(pending.id);
+    }
     final until = now.add(horizon);
 
     // Собираем все будущие срабатывания (событие × оффсет напоминания).
@@ -156,6 +176,23 @@ class NotificationService {
         final fireAt = e.startUtc.subtract(off);
         if (fireAt.isAfter(now) && fireAt.isBefore(until)) {
           jobs.add(_Job(e, fireAt, off));
+        }
+      }
+      if (lateReminders != null &&
+          offsets.any((off) => !e.startUtc.subtract(off).isAfter(now))) {
+        final id = await lateReminders.claim(e, now);
+        if (id != null) {
+          try {
+            await _scheduleOne(
+              id,
+              _Job(e, now, Duration.zero),
+              now,
+              late: true,
+            );
+          } catch (_) {
+            await lateReminders.release(e);
+            rethrow;
+          }
         }
       }
     }
@@ -177,14 +214,24 @@ class NotificationService {
     return const [];
   }
 
-  Future<void> _scheduleOne(int id, _Job job, DateTime now) async {
+  Future<void> _scheduleOne(
+    int id,
+    _Job job,
+    DateTime now, {
+    bool late = false,
+  }) async {
     final e = job.event;
     final localStart = e.startUtc.toLocal();
-    final hm = '${localStart.hour.toString().padLeft(2, '0')}:'
+    final hm =
+        '${localStart.hour.toString().padLeft(2, '0')}:'
         '${localStart.minute.toString().padLeft(2, '0')}';
     final joinUrl = e.conference?.joinUrl;
 
-    final lead = job.offset == Duration.zero
+    final lead = late
+        ? (e.startUtc.isAfter(now)
+              ? 'Встреча скоро начнётся · получена после обновления'
+              : 'Встреча уже началась · получена после обновления')
+        : job.offset == Duration.zero
         ? 'Сейчас начнётся'
         : 'Через ${_humanOffset(job.offset)}';
     final bodyParts = <String>['$lead · $hm'];
@@ -195,8 +242,11 @@ class NotificationService {
 
     final actions = <AndroidNotificationAction>[
       if (joinUrl != null)
-        const AndroidNotificationAction('join', 'Подключиться',
-            showsUserInterface: true),
+        const AndroidNotificationAction(
+          'join',
+          'Подключиться',
+          showsUserInterface: true,
+        ),
     ];
 
     final details = AndroidNotificationDetails(
@@ -210,6 +260,16 @@ class NotificationService {
       actions: actions,
     );
 
+    if (late) {
+      await _plugin.show(
+        id,
+        e.title.isEmpty ? '(без названия)' : e.title,
+        bodyParts.join(' · '),
+        NotificationDetails(android: details),
+        payload: joinUrl,
+      );
+      return;
+    }
     await _plugin.zonedSchedule(
       id,
       e.title.isEmpty ? '(без названия)' : e.title,

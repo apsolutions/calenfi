@@ -11,6 +11,8 @@ class EventSource {
     required this.calendarId,
     this.providerEventId,
     this.etag,
+    this.createdUtc,
+    this.modifiedUtc,
   });
 
   final String accountId;
@@ -21,17 +23,24 @@ class EventSource {
 
   /// ETag / changeKey для контроля конфликтов (FR-S5).
   final String? etag;
+  /// Provider-reported item metadata, not the device discovery time.
+  final DateTime? createdUtc;
+  final DateTime? modifiedUtc;
 
   EventSource copyWith({
     String? accountId,
     String? calendarId,
     String? providerEventId,
     String? etag,
+    DateTime? createdUtc,
+    DateTime? modifiedUtc,
   }) => EventSource(
     accountId: accountId ?? this.accountId,
     calendarId: calendarId ?? this.calendarId,
     providerEventId: providerEventId ?? this.providerEventId,
     etag: etag ?? this.etag,
+    createdUtc: createdUtc ?? this.createdUtc,
+    modifiedUtc: modifiedUtc ?? this.modifiedUtc,
   );
 }
 

@@ -5,6 +5,8 @@ import '../../domain/models/calendar.dart';
 import '../../domain/models/merged_event.dart';
 import '../../domain/providers/calendar_provider.dart';
 import '../../services/notification_service.dart';
+import '../../data/repositories/late_reminder_repository.dart';
+import '../../data/local/db/database_provider.dart';
 import '../calendar/calendar_state.dart';
 
 /// Окно, на которое планируем напоминания (ближайшая неделя).
@@ -25,15 +27,21 @@ final notificationSyncProvider = Provider<void>((ref) {
   Future<void> reschedule() async {
     final events = ref.read(upcomingEventsProvider).valueOrNull;
     if (events == null) return;
-    final cals = ref.read(calendarsListProvider).valueOrNull ?? const <Calendar>[];
+    final cals =
+        ref.read(calendarsListProvider).valueOrNull ?? const <Calendar>[];
     await NotificationService.instance.sync(
       events,
       {for (final c in cals) c.id: c},
       DateTime.now(),
+      lateReminders: LateReminderRepository(ref.read(databaseProvider)),
     );
   }
 
-  ref.listen(upcomingEventsProvider, (_, _) => reschedule(), fireImmediately: true);
+  ref.listen(
+    upcomingEventsProvider,
+    (_, _) => reschedule(),
+    fireImmediately: true,
+  );
   ref.listen(calendarsListProvider, (_, _) => reschedule());
 });
 
@@ -47,5 +55,6 @@ Future<void> rescheduleNotificationsOnce(ProviderContainer container) async {
     {for (final c in cals) c.id: c},
     DateTime.now(),
     askPermission: false,
+    lateReminders: LateReminderRepository(container.read(databaseProvider)),
   );
 }

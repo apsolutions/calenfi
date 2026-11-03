@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/gestures.dart'
     show
         PointerDeviceKind,
+        DragStartBehavior,
         PanGestureRecognizer,
         LongPressGestureRecognizer;
 import 'package:flutter/material.dart';
@@ -22,8 +23,10 @@ import 'pending_edits.dart';
 import 'recurrence_scope_dialog.dart';
 import 'week_view.dart' show eventsForDay;
 
-const double kHourHeight = 72; // крупнее: получасовые события читаемы (30мин=36px)
+const double kHourHeight =
+    72; // крупнее: получасовые события читаемы (30мин=36px)
 const double kGutterWidth = 54;
+const double kCreateRailWidth = 22;
 const int kSnapMinutes = 15; // квантизация (FR-E5)
 
 /// Цвета линий сетки (видимые на тёмном фоне).
@@ -69,6 +72,84 @@ class TimeGrid extends ConsumerStatefulWidget {
 }
 
 enum _DragMode { move, resize, resizeTop }
+
+/// A dedicated hit region: never forwards a gesture to a meeting card.
+class _CreationRail extends StatefulWidget {
+  const _CreationRail({
+    required this.onStart,
+    required this.onUpdate,
+    required this.onEnd,
+    required this.onCancel,
+  });
+  final ValueChanged<Offset> onStart;
+  final ValueChanged<Offset> onUpdate;
+  final VoidCallback onEnd;
+  final VoidCallback onCancel;
+
+  @override
+  State<_CreationRail> createState() => _CreationRailState();
+}
+
+class _CreationRailState extends State<_CreationRail> {
+  double? _hoverY;
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.primary;
+    return Semantics(
+      label: 'Создать встречу: нажмите и протяните вниз',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.precise,
+        onHover: (e) => setState(() => _hoverY = e.localPosition.dy),
+        onExit: (_) => setState(() => _hoverY = null),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          supportedDevices: const {
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.stylus,
+          },
+          dragStartBehavior: DragStartBehavior.down,
+          onTapUp: (d) {
+            widget.onStart(d.localPosition);
+            widget.onEnd();
+          },
+          onPanStart: (d) => widget.onStart(d.localPosition),
+          onPanUpdate: (d) => widget.onUpdate(d.localPosition),
+          onPanEnd: (_) => widget.onEnd(),
+          onPanCancel: widget.onCancel,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            supportedDevices: const {
+              PointerDeviceKind.touch,
+              PointerDeviceKind.trackpad,
+            },
+            onLongPressStart: (d) => widget.onStart(d.localPosition),
+            onLongPressMoveUpdate: (d) => widget.onUpdate(d.localPosition),
+            onLongPressEnd: (_) => widget.onEnd(),
+            onLongPressCancel: widget.onCancel,
+            child: Container(
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: _hoverY == null ? .06 : .18),
+                border: Border(
+                  left: BorderSide(color: color.withValues(alpha: .25)),
+                ),
+              ),
+              child: Stack(
+                children: [
+                  if (_hoverY != null)
+                    Positioned(
+                      top: (_hoverY! - 9).clamp(0, 24 * kHourHeight - 18),
+                      left: 2,
+                      child: Icon(Icons.add, size: 18, color: color),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _DragState {
   _DragState(this.id, this.mode);
@@ -173,7 +254,9 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
                     bottom: 0,
                     left: kGutterWidth + i * colW,
                     child: const ColoredBox(
-                        color: kColumnLineColor, child: SizedBox(width: 1)),
+                      color: kColumnLineColor,
+                      child: SizedBox(width: 1),
+                    ),
                   ),
                 // метки часов
                 for (int h = 1; h < 24; h++)
@@ -181,9 +264,11 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
                     top: h * kHourHeight - 6,
                     left: 0,
                     width: kGutterWidth - 6,
-                    child: Text('${h.toString().padLeft(2, '0')}:00',
-                        textAlign: TextAlign.right,
-                        style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                    child: Text(
+                      '${h.toString().padLeft(2, '0')}:00',
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontSize: 10, color: Colors.grey),
+                    ),
                   ),
                 // события
                 ..._buildEvents(colW, moveMode),
@@ -198,6 +283,29 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
                 // новое событие даже поверх встреч/блокеров (тап проходит к ним
                 // насквозь — слой прозрачен для хит-теста тапа).
                 if (!moveMode) _createLayer(colW),
+                for (var di = 0; di < widget.days.length; di++)
+                  Positioned(
+                    key: ValueKey('create-rail-$di'),
+                    left: kGutterWidth + (di + 1) * colW - kCreateRailWidth,
+                    width: kCreateRailWidth,
+                    top: 0,
+                    bottom: 0,
+                    child: _CreationRail(
+                      onStart: (p) => setState(
+                        () => _draw = _DrawSelection(
+                          Offset(kGutterWidth + (di + .5) * colW, p.dy),
+                        ),
+                      ),
+                      onUpdate: (p) => setState(
+                        () => _draw?.current = Offset(
+                          kGutterWidth + (di + .5) * colW,
+                          p.dy,
+                        ),
+                      ),
+                      onEnd: () => _commitDraw(colW),
+                      onCancel: () => setState(() => _draw = null),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -291,7 +399,8 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
   }
 
   List<Widget> _buildEvents(double colW, bool moveMode) {
-    _hits.clear(); // прямоугольники для роутинга тапа (пересобираются каждый кадр)
+    _hits
+        .clear(); // прямоугольники для роутинга тапа (пересобираются каждый кадр)
     final bands = <Widget>[]; // фоновые полосы (длинные события) — позади
     final blocks = <Widget>[]; // обычные встречи — поверх
     for (var di = 0; di < widget.days.length; di++) {
@@ -307,23 +416,29 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
         _hits.add((rect: Rect.fromLTWH(left, top, colW, height), ev: me));
         // В закреплённом режиме полоса не ловит указатель — тапом рулит слой
         // создания (иначе он бы не мог начать протяжку поверх полосы).
-        bands.add(Positioned(
-          left: left,
-          width: colW,
-          top: top,
-          height: height,
-          child: moveMode
-              ? _BackgroundBand(merged: me, color: Color(_colorOf(me)))
-              : IgnorePointer(
-                  child: _BackgroundBand(merged: me, color: Color(_colorOf(me)))),
-        ));
+        bands.add(
+          Positioned(
+            left: left,
+            width: colW,
+            top: top,
+            height: height,
+            child: moveMode
+                ? _BackgroundBand(merged: me, color: Color(_colorOf(me)))
+                : IgnorePointer(
+                    child: _BackgroundBand(
+                      merged: me,
+                      color: Color(_colorOf(me)),
+                    ),
+                  ),
+          ),
+        );
       }
 
       final lanes = _assignLanes(timed);
       for (final p in lanes) {
         final e = p.event.primary;
         final isDragging = _drag?.id == e.id;
-        final laneW = colW / p.laneCount;
+        final laneW = (colW - kCreateRailWidth).clamp(1.0, colW) / p.laneCount;
         var left = kGutterWidth + di * colW + p.laneIndex * laneW;
         var top = _topFor(e);
         var height = _heightFor(e);
@@ -336,7 +451,10 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
           left += _drag!.dx;
           top += _drag!.dy;
         } else if (isDragging && _drag!.mode == _DragMode.resize) {
-          height = (height + _drag!.dy).clamp(kHourHeight * 0.25, 24 * kHourHeight);
+          height = (height + _drag!.dy).clamp(
+            kHourHeight * 0.25,
+            24 * kHourHeight,
+          );
         } else if (isDragging && _drag!.mode == _DragMode.resizeTop) {
           // Верхняя кромка: двигаем начало — top вниз/вверх, высота обратно.
           final d = _drag!.dy.clamp(-top, height - kHourHeight * 0.25);
@@ -367,44 +485,51 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
           onEnd: () => _commitDrag(e, colW, di),
           onCancel: () => setState(() => _drag = null),
         );
-        blocks.add(Positioned(
-          left: left,
-          top: top,
-          width: laneW,
-          height: height,
-          // Ожидающее изменение: поверх блока — пунктир-точки + бейдж с обратным
-          // отсчётом и галочкой «применить сейчас».
-          child: pend == null
-              ? block
-              : Stack(children: [
-                  Positioned.fill(child: block),
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: CustomPaint(
-                        painter: _PendingDotsPainter(Color(_colorOf(p.event))),
+        blocks.add(
+          Positioned(
+            left: left,
+            top: top,
+            width: laneW,
+            height: height,
+            // Ожидающее изменение: поверх блока — пунктир-точки + бейдж с обратным
+            // отсчётом и галочкой «применить сейчас».
+            child: pend == null
+                ? block
+                : Stack(
+                    children: [
+                      Positioned.fill(child: block),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: _PendingDotsPainter(
+                              Color(_colorOf(p.event)),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      Positioned(
+                        top: 1,
+                        right: 2,
+                        child: _PendingBadge(
+                          deadline: pend.deadline,
+                          onCancel: () => ref
+                              .read(pendingEditsProvider.notifier)
+                              .cancel(e.id),
+                        ),
+                      ),
+                    ],
                   ),
-                  Positioned(
-                    top: 1,
-                    right: 2,
-                    child: _PendingBadge(
-                      deadline: pend.deadline,
-                      onCancel: () => ref
-                          .read(pendingEditsProvider.notifier)
-                          .cancel(e.id),
-                    ),
-                  ),
-                ]),
-        ));
+          ),
+        );
       }
     }
     return [...bands, ...blocks];
   }
 
   List<Widget> _buildNowLine(double colW, DateTime now) {
-    final di = widget.days.indexWhere((d) =>
-        d.year == now.year && d.month == now.month && d.day == now.day);
+    final di = widget.days.indexWhere(
+      (d) => d.year == now.year && d.month == now.month && d.day == now.day,
+    );
     if (di < 0) return const [];
     final top = (now.hour * 60 + now.minute) / 60 * kHourHeight;
     final hm =
@@ -415,12 +540,15 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
         top: top - 7,
         left: 0,
         width: kGutterWidth - 4,
-        child: Text(hm,
-            textAlign: TextAlign.right,
-            style: const TextStyle(
-                fontSize: 10,
-                color: Color(0xFFE53935),
-                fontWeight: FontWeight.bold)),
+        child: Text(
+          hm,
+          textAlign: TextAlign.right,
+          style: const TextStyle(
+            fontSize: 10,
+            color: Color(0xFFE53935),
+            fontWeight: FontWeight.bold,
+          ),
+        ),
       ),
       // тонкая полоса во всю ширину календаря (все дни)
       Positioned(
@@ -428,21 +556,30 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
         left: kGutterWidth,
         right: 0,
         child: Container(
-            height: 1, color: const Color(0xFFE53935).withValues(alpha: 0.45)),
+          height: 1,
+          color: const Color(0xFFE53935).withValues(alpha: 0.45),
+        ),
       ),
     ];
     // на колонке сегодняшнего дня — жирнее + точка
-    widgets.add(Positioned(
-      top: top - 3.5,
-      left: kGutterWidth + di * colW,
-      width: colW,
-      child: Row(children: const [
-        _NowDot(),
-        Expanded(
-            child: ColoredBox(
-                color: Color(0xFFE53935), child: SizedBox(height: 2.5))),
-      ]),
-    ));
+    widgets.add(
+      Positioned(
+        top: top - 3.5,
+        left: kGutterWidth + di * colW,
+        width: colW,
+        child: Row(
+          children: const [
+            _NowDot(),
+            Expanded(
+              child: ColoredBox(
+                color: Color(0xFFE53935),
+                child: SizedBox(height: 2.5),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
     return widgets;
   }
 
@@ -469,14 +606,18 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
     if (drag.mode == _DragMode.move) {
       final dayDelta = (drag.dx / colW).round();
       final minDelta = _snapPxToMinutes(drag.dy);
-      final newStart = _snapTime(start
-          .add(Duration(days: dayDelta))
-          .add(Duration(minutes: minDelta.round())));
+      final newStart = _snapTime(
+        start
+            .add(Duration(days: dayDelta))
+            .add(Duration(minutes: minDelta.round())),
+      );
       setState(() => _drag = null); // убрать превью переноса
       if (newStart == start) return; // фактического переноса нет
       final newEnd = newStart.add(duration);
-      final updated =
-          e.copyWith(startUtc: newStart.toUtc(), endUtc: newEnd.toUtc());
+      final updated = e.copyWith(
+        startUtc: newStart.toUtc(),
+        endUtc: newEnd.toUtc(),
+      );
       final scope = await askScope();
       if (scope == null) return;
       if (delay > Duration.zero) {
@@ -486,7 +627,12 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
         // У повторяющегося события эту роль уже сыграл выбор области.
         if (!mounted) return;
         if (e.isRecurring || await _confirmMove(e.title, newStart, newEnd)) {
-          await pending.stage(updated, Duration.zero, original: e, scope: scope);
+          await pending.stage(
+            updated,
+            Duration.zero,
+            original: e,
+            scope: scope,
+          );
         }
       }
     } else if (drag.mode == _DragMode.resizeTop) {
@@ -500,8 +646,12 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
       if (newStart != start) {
         final scope = await askScope();
         if (scope == null) return;
-        await pending.stage(e.copyWith(startUtc: newStart.toUtc()), delay,
-            original: e, scope: scope);
+        await pending.stage(
+          e.copyWith(startUtc: newStart.toUtc()),
+          delay,
+          original: e,
+          scope: scope,
+        );
       }
     } else {
       final minDelta = _snapPxToMinutes(drag.dy);
@@ -513,14 +663,21 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
       if (newEnd != end) {
         final scope = await askScope();
         if (scope == null) return;
-        await pending.stage(e.copyWith(endUtc: newEnd.toUtc()), delay,
-            original: e, scope: scope);
+        await pending.stage(
+          e.copyWith(endUtc: newEnd.toUtc()),
+          delay,
+          original: e,
+          scope: scope,
+        );
       }
     }
   }
 
   Future<bool> _confirmMove(
-      String title, DateTime newStart, DateTime newEnd) async {
+    String title,
+    DateTime newStart,
+    DateTime newEnd,
+  ) async {
     final l10n = L10n.of(context);
     const wd = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
     String two(int v) => v.toString().padLeft(2, '0');
@@ -530,16 +687,21 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.uiMoveEventTitle),
-        content: Text(l10n.uiMoveEventBody(
+        content: Text(
+          l10n.uiMoveEventBody(
             title.isEmpty ? l10n.uiNoTitle : title,
-            '${when(newStart)} – ${two(newEnd.hour)}:${two(newEnd.minute)}')),
+            '${when(newStart)} – ${two(newEnd.hour)}:${two(newEnd.minute)}',
+          ),
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l10n.uiCancel)),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l10n.uiCancel),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l10n.uiMove)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l10n.uiMove),
+          ),
         ],
       ),
     );
@@ -552,11 +714,16 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
     if (draw == null || draw.start.dx < kGutterWidth) {
       return const SizedBox.shrink(key: ValueKey('draw-preview'));
     }
-    final di = ((draw.start.dx - kGutterWidth) / colW)
-        .floor()
-        .clamp(0, widget.days.length - 1);
-    final y1 = draw.start.dy < draw.current.dy ? draw.start.dy : draw.current.dy;
-    final y2 = draw.start.dy < draw.current.dy ? draw.current.dy : draw.start.dy;
+    final di = ((draw.start.dx - kGutterWidth) / colW).floor().clamp(
+      0,
+      widget.days.length - 1,
+    );
+    final y1 = draw.start.dy < draw.current.dy
+        ? draw.start.dy
+        : draw.current.dy;
+    final y2 = draw.start.dy < draw.current.dy
+        ? draw.current.dy
+        : draw.start.dy;
     final color = Theme.of(context).colorScheme.primary;
     return Positioned(
       key: const ValueKey('draw-preview'),
@@ -571,8 +738,10 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
           borderRadius: BorderRadius.circular(5),
         ),
         alignment: Alignment.topCenter,
-        child: Text(_rangeLabel(di, y1, y2),
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+        child: Text(
+          _rangeLabel(di, y1, y2),
+          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+        ),
       ),
     );
   }
@@ -590,12 +759,17 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
     final draw = _draw;
     setState(() => _draw = null);
     if (draw == null || draw.start.dx < kGutterWidth) return;
-    final di = ((draw.start.dx - kGutterWidth) / colW)
-        .floor()
-        .clamp(0, widget.days.length - 1);
+    final di = ((draw.start.dx - kGutterWidth) / colW).floor().clamp(
+      0,
+      widget.days.length - 1,
+    );
     final day = widget.days[di];
-    final y1 = draw.start.dy < draw.current.dy ? draw.start.dy : draw.current.dy;
-    final y2 = draw.start.dy < draw.current.dy ? draw.current.dy : draw.start.dy;
+    final y1 = draw.start.dy < draw.current.dy
+        ? draw.start.dy
+        : draw.current.dy;
+    final y2 = draw.start.dy < draw.current.dy
+        ? draw.current.dy
+        : draw.start.dy;
     final startMin = _snapPxToMinutes(y1).round();
     var endMin = _snapPxToMinutes(y2).round();
     if (endMin - startMin < kSnapMinutes) endMin = startMin + 30;
@@ -609,7 +783,9 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
   }
 
   int _colorOf(MergedEvent e) =>
-      e.primary.colorOverride ?? widget.colors[e.primary.calendarId] ?? 0xFF888888;
+      e.primary.colorOverride ??
+      widget.colors[e.primary.calendarId] ??
+      0xFF888888;
 
   double _topFor(CalendarEvent e) {
     final s = e.startUtc.toLocal();
@@ -617,8 +793,7 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
   }
 
   double _heightFor(CalendarEvent e) {
-    final mins =
-        e.endUtc.difference(e.startUtc).inMinutes.clamp(20, 24 * 60);
+    final mins = e.endUtc.difference(e.startUtc).inMinutes.clamp(20, 24 * 60);
     return mins / 60 * kHourHeight;
   }
 
@@ -722,7 +897,9 @@ class _DraggableEventState extends State<_DraggableEvent> {
     // (создание поверх) целиком рулит слой создания над сеткой. Иначе InkWell
     // блока перехватывал бы жест и не давал начать создание над занятым местом.
     if (!editMode) {
-      return IgnorePointer(child: EventBlock(event: merged, color: color));
+      return IgnorePointer(
+        child: EventBlock(event: merged, color: color),
+      );
     }
 
     return Stack(
@@ -745,37 +922,39 @@ class _DraggableEventState extends State<_DraggableEvent> {
             gestures: {
               PanGestureRecognizer:
                   GestureRecognizerFactoryWithHandlers<PanGestureRecognizer>(
-                () => PanGestureRecognizer(
-                  supportedDevices: const {
-                    PointerDeviceKind.mouse,
-                    PointerDeviceKind.stylus,
-                  },
-                ),
-                (r) {
-                  r.onStart = (_) => widget.onMoveStart();
-                  r.onUpdate = (d) => widget.onMoveDelta(d.delta);
-                  r.onEnd = (_) => widget.onEnd();
-                  r.onCancel = widget.onCancel;
-                },
-              ),
-              LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<
-                  LongPressGestureRecognizer>(
-                () => LongPressGestureRecognizer(
-                  supportedDevices: const {PointerDeviceKind.trackpad},
-                ),
-                (r) {
-                  r.onLongPressStart = (_) {
-                    _lastOffset = Offset.zero;
-                    widget.onMoveStart();
-                  };
-                  r.onLongPressMoveUpdate = (d) {
-                    widget.onMoveDelta(d.offsetFromOrigin - _lastOffset);
-                    _lastOffset = d.offsetFromOrigin;
-                  };
-                  r.onLongPressEnd = (_) => widget.onEnd();
-                  r.onLongPressCancel = widget.onCancel;
-                },
-              ),
+                    () => PanGestureRecognizer(
+                      supportedDevices: const {
+                        PointerDeviceKind.mouse,
+                        PointerDeviceKind.stylus,
+                      },
+                    ),
+                    (r) {
+                      r.onStart = (_) => widget.onMoveStart();
+                      r.onUpdate = (d) => widget.onMoveDelta(d.delta);
+                      r.onEnd = (_) => widget.onEnd();
+                      r.onCancel = widget.onCancel;
+                    },
+                  ),
+              LongPressGestureRecognizer:
+                  GestureRecognizerFactoryWithHandlers<
+                    LongPressGestureRecognizer
+                  >(
+                    () => LongPressGestureRecognizer(
+                      supportedDevices: const {PointerDeviceKind.trackpad},
+                    ),
+                    (r) {
+                      r.onLongPressStart = (_) {
+                        _lastOffset = Offset.zero;
+                        widget.onMoveStart();
+                      };
+                      r.onLongPressMoveUpdate = (d) {
+                        widget.onMoveDelta(d.offsetFromOrigin - _lastOffset);
+                        _lastOffset = d.offsetFromOrigin;
+                      };
+                      r.onLongPressEnd = (_) => widget.onEnd();
+                      r.onLongPressCancel = widget.onCancel;
+                    },
+                  ),
             },
             child: EventBlock(event: merged, color: color),
           ),
@@ -856,15 +1035,18 @@ class _BackgroundBand extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.10),
-          border: Border(left: BorderSide(color: color.withValues(alpha: 0.7), width: 3)),
+          border: Border(
+            left: BorderSide(color: color.withValues(alpha: 0.7), width: 3),
+          ),
         ),
         padding: const EdgeInsets.only(left: 6, top: 2),
         alignment: Alignment.topLeft,
-        child: Text(merged.primary.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                fontSize: 10, color: color.withValues(alpha: 0.85))),
+        child: Text(
+          merged.primary.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 10, color: color.withValues(alpha: 0.85)),
+        ),
       ),
     );
   }
@@ -874,14 +1056,21 @@ class _NowDot extends StatelessWidget {
   const _NowDot();
   @override
   Widget build(BuildContext context) => Container(
-      width: 7,
-      height: 7,
-      decoration:
-          const BoxDecoration(color: Color(0xFFE53935), shape: BoxShape.circle));
+    width: 7,
+    height: 7,
+    decoration: const BoxDecoration(
+      color: Color(0xFFE53935),
+      shape: BoxShape.circle,
+    ),
+  );
 }
 
 class _Placed {
-  _Placed({required this.event, required this.laneIndex, required this.laneCount});
+  _Placed({
+    required this.event,
+    required this.laneIndex,
+    required this.laneCount,
+  });
   final MergedEvent event;
   final int laneIndex;
   int laneCount;
@@ -917,7 +1106,10 @@ class _PendingBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final secs = deadline.difference(DateTime.now()).inSeconds.clamp(0, 24 * 3600);
+    final secs = deadline
+        .difference(DateTime.now())
+        .inSeconds
+        .clamp(0, 24 * 3600);
     final mm = (secs ~/ 60).toString();
     final ss = (secs % 60).toString().padLeft(2, '0');
     return Container(
@@ -926,23 +1118,31 @@ class _PendingBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
       ),
       padding: const EdgeInsets.only(left: 6, right: 1),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.timer_outlined, size: 12, color: Colors.white),
-        const SizedBox(width: 3),
-        Text('$mm:$ss',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.timer_outlined, size: 12, color: Colors.white),
+          const SizedBox(width: 3),
+          Text(
+            '$mm:$ss',
             style: const TextStyle(
-                fontSize: 11, color: Colors.white, fontWeight: FontWeight.w600)),
-        // Крестик «отменить» — вернуть исходное (в облако не отправлять).
-        // Отправка всех правок — кнопкой «В облако» в верхней панели.
-        InkWell(
-          onTap: onCancel,
-          customBorder: const CircleBorder(),
-          child: const Padding(
-            padding: EdgeInsets.all(2),
-            child: Icon(Icons.cancel, size: 16, color: Colors.redAccent),
+              fontSize: 11,
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-        ),
-      ]),
+          // Крестик «отменить» — вернуть исходное (в облако не отправлять).
+          // Отправка всех правок — кнопкой «В облако» в верхней панели.
+          InkWell(
+            onTap: onCancel,
+            customBorder: const CircleBorder(),
+            child: const Padding(
+              padding: EdgeInsets.all(2),
+              child: Icon(Icons.cancel, size: 16, color: Colors.redAccent),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

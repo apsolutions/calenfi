@@ -403,6 +403,8 @@ class GoogleProvider implements CalendarProvider {
       // Кладём его в recurrenceId: событие распознаётся как повторяющееся.
       recurrenceId: e['recurringEventId'] as String?,
       source: EventSource(
+          createdUtc: DateTime.tryParse(e['created'] as String? ?? '')?.toUtc(),
+          modifiedUtc: DateTime.tryParse(e['updated'] as String? ?? '')?.toUtc(),
           accountId: acc.id, calendarId: cal.id, providerEventId: e['id'] as String?, etag: e['etag'] as String?),
     );
   }

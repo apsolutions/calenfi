@@ -97,7 +97,7 @@ class GraphProvider implements CalendarProvider {
     // символов) → длинные ссылки (Telemost и т.п.) режутся. body.content —
     // полный текст, из него берём конференцию.
     const select =
-        'id,subject,start,end,isAllDay,location,bodyPreview,body,attendees,organizer,responseStatus,showAs,onlineMeeting,isCancelled,webLink,seriesMasterId,type,hasAttachments,changeKey';
+        'id,subject,start,end,isAllDay,location,bodyPreview,body,attendees,organizer,responseStatus,showAs,onlineMeeting,isCancelled,webLink,seriesMasterId,type,hasAttachments,changeKey,createdDateTime,lastModifiedDateTime';
     String? url =
         '$_base/me/calendars/${_calId(cal)}/calendarView?startDateTime=${range.startUtc.toUtc().toIso8601String()}&endDateTime=${range.endUtc.toUtc().toIso8601String()}&\$select=$select&\$top=200';
     while (url != null) {
@@ -438,6 +438,8 @@ class GraphProvider implements CalendarProvider {
       // хранит ссылку на мастер для удаления «всей серии».
       recurrenceId: e['seriesMasterId'] as String?,
       source: EventSource(
+          createdUtc: DateTime.tryParse(e['createdDateTime'] as String? ?? '')?.toUtc(),
+          modifiedUtc: DateTime.tryParse(e['lastModifiedDateTime'] as String? ?? '')?.toUtc(),
           accountId: acc.id, calendarId: cal.id, providerEventId: e['id'] as String?, etag: e['@odata.etag'] as String?),
     );
   }

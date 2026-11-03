@@ -157,6 +157,20 @@ class AppDatabase extends _$AppDatabase {
               'id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL, '
               'started INTEGER NOT NULL, finished INTEGER NOT NULL, ok INTEGER NOT NULL)');
           await customStatement('CREATE INDEX IF NOT EXISTS sync_runs_finished ON sync_runs(finished)');
+          await customStatement('CREATE TABLE IF NOT EXISTS usage_sequence ('
+              'id INTEGER PRIMARY KEY AUTOINCREMENT, observed_ms INTEGER NOT NULL, '
+              'week_minute INTEGER NOT NULL, kind TEXT NOT NULL, origin TEXT NOT NULL, '
+              'calendar_id TEXT, event_id TEXT, start_ms INTEGER, previous_start_ms INTEGER, '
+              'start_week_minute INTEGER, lead_minutes INTEGER, all_day INTEGER, '
+              'recurring INTEGER, fresh INTEGER)');
+          await customStatement('CREATE INDEX IF NOT EXISTS usage_sequence_time ON usage_sequence(observed_ms)');
+          await customStatement('CREATE TABLE IF NOT EXISTS usage_sequence_calendars ('
+              'calendar_id TEXT PRIMARY KEY, last_observed_ms INTEGER NOT NULL)');
+          await customStatement('CREATE TABLE IF NOT EXISTS late_reminder_receipts ('
+              'event_id TEXT NOT NULL, start_ms INTEGER NOT NULL, claimed_ms INTEGER NOT NULL, '
+              'PRIMARY KEY(event_id, start_ms))');
+          await customStatement('CREATE TABLE IF NOT EXISTS usage_sequence_source_times ('
+              'sequence_id INTEGER PRIMARY KEY, created_ms INTEGER, modified_ms INTEGER)');
         },
         onUpgrade: (m, from, to) async {
           if (from < 2) {

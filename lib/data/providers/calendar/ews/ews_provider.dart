@@ -81,6 +81,7 @@ class EwsProvider implements CalendarProvider {
 <t:FieldURI FieldURI="calendar:Location"/><t:FieldURI FieldURI="calendar:IsAllDayEvent"/>
 <t:FieldURI FieldURI="calendar:LegacyFreeBusyStatus"/><t:FieldURI FieldURI="calendar:MyResponseType"/>
 <t:FieldURI FieldURI="item:Body"/><t:FieldURI FieldURI="calendar:UID"/>
+<t:FieldURI FieldURI="item:DateTimeCreated"/><t:FieldURI FieldURI="item:LastModifiedTime"/>
 </t:AdditionalProperties></m:ItemShape>
 <m:CalendarView StartDate="${_z(range.startUtc)}" EndDate="${_z(range.endUtc)}" MaxEntriesReturned="500"/>
 <m:ParentFolderIds><t:DistinguishedFolderId Id="calendar"/></m:ParentFolderIds></m:FindItem></soap:Body></soap:Envelope>''';
@@ -503,6 +504,8 @@ ${_attendeesXml(attendees)}
       myResponse: myResp,
       showAs: showAs,
       source: EventSource(
+          createdUtc: DateTime.tryParse(text('DateTimeCreated') ?? '')?.toUtc(),
+          modifiedUtc: DateTime.tryParse(text('LastModifiedTime') ?? '')?.toUtc(),
           accountId: acc.id,
           calendarId: cal.id,
           providerEventId: itemId,
