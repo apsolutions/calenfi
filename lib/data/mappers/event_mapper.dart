@@ -23,8 +23,16 @@ class EventMapper {
   CalendarEvent toDomain(Event r) {
     // Видеовстреча: явно сохранённая, иначе — распознанная из текста (FR-M1),
     // чтобы кнопка «Присоединиться» появлялась даже когда ссылка в описании.
-    final conference =
-        _decodeConference(r.conferenceJson) ??
+    final stored = _decodeConference(r.conferenceJson);
+    // Some providers still return their native join URL alongside the link
+    // explicitly attached by the organizer. Prefer the Calenfi invitation line.
+    const prefix = 'Подключиться (Telemost): ';
+    final body = r.description ?? '';
+    final attached = body.startsWith(prefix)
+        ? pastedTelemost(body.substring(prefix.length).split(RegExp(r'\s')).first)
+        : null;
+    final conference = (attached?.joinUrl != stored?.joinUrl ? attached : null) ??
+        stored ??
         _conferenceParser.detect(
           location: r.location,
           description: r.description,

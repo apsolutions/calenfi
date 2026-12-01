@@ -397,6 +397,15 @@ class L10nEs extends L10n {
   String get edConference => 'Videollamada';
 
   @override
+  String get edPasteTelemost => 'Pegar enlace de Telemost';
+
+  @override
+  String get edInvalidTelemost => 'Introduce un enlace de reunión de Telemost';
+
+  @override
+  String get setDefaultConference => 'Servicio de videollamadas predeterminado';
+
+  @override
   String get edConnectAccount => 'Conectar cuenta';
 
   @override

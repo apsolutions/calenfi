@@ -392,6 +392,15 @@ class L10nZh extends L10n {
   String get edConference => '视频会议';
 
   @override
+  String get edPasteTelemost => '粘贴 Telemost 会议链接';
+
+  @override
+  String get edInvalidTelemost => '请输入 Telemost 会议链接';
+
+  @override
+  String get setDefaultConference => '默认视频会议服务';
+
+  @override
   String get edConnectAccount => '连接账户';
 
   @override

@@ -396,6 +396,15 @@ class L10nEn extends L10n {
   String get edConference => 'Video meeting';
 
   @override
+  String get edPasteTelemost => 'Paste Telemost link';
+
+  @override
+  String get edInvalidTelemost => 'Enter a Telemost meeting link';
+
+  @override
+  String get setDefaultConference => 'Default video meeting service';
+
+  @override
   String get edConnectAccount => 'Connect account';
 
   @override

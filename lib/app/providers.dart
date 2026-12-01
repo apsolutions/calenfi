@@ -213,7 +213,7 @@ final periodicSyncProvider = Provider<void>((ref) {
         opening: opening,
         foreground: foreground,
       )) {
-        unawaited(engine.syncAccount(a));
+        unawaited(engine.syncAccount(a, automatic: true));
       }
     }
     DateTime? next;
@@ -283,11 +283,12 @@ final periodicSyncProvider = Provider<void>((ref) {
       await ref.read(syncEngineProvider).whenIdle();
       await ref.read(notesSyncProvider).sync();
       DiagLog.instance.add('bg', 'фоновая задача: готово');
+      message.send('done');
     } on Object catch (e, st) {
       DiagLog.instance.error('bg', 'фоновая задача не удалась', e, st);
+      message.send('failed');
     } finally {
       backgroundJobActive = false;
-      message.send('done');
     }
   });
 

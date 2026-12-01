@@ -265,6 +265,20 @@ void main() {
     expect(plan.nextWake(monday), monday.add(const Duration(minutes: 57)));
   });
 
+  test('learns Monday and Friday meeting preparation independently', () {
+    final futureFriday = monday.add(const Duration(days: 4, hours: 5));
+    final pastMondays = [for (final n in [7,14,21,28]) monday.subtract(Duration(days:n))];
+    final pastFridays = [for (final n in [7,14]) futureFriday.subtract(Duration(days:n, hours:4))];
+    final plan = learn([
+      for (final m in pastMondays) opening(m.subtract(const Duration(minutes:5))),
+      for (final m in pastFridays) opening(m.subtract(const Duration(minutes:30))),
+    ], meetings:[...pastMondays,...pastFridays,futureFriday]);
+    // New meeting at a different time than the Friday histogram.
+    expect(plan.activeAt(futureFriday.subtract(const Duration(minutes:30))), isTrue);
+    expect(plan.activeAt(futureFriday.subtract(const Duration(minutes:15))), isFalse);
+    expect(plan.activeAt(futureFriday), isTrue);
+  });
+
   test('a single new opening after a long pause preserves the old habit', () {
     final old = opening(monday.subtract(const Duration(days: 210)));
     final lone = UsageSyncPlan.learn([old], [], monday);

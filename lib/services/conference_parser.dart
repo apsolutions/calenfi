@@ -1,6 +1,25 @@
 import '../domain/models/conference.dart';
 import '../domain/models/enums.dart';
 
+/// A pasted Telemost room is ready to join, not a request for a new room.
+Conference? pastedTelemost(String value) {
+  final text = value.trim();
+  final uri = Uri.tryParse(text);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasPort ||
+      !const {
+        'telemost.yandex.ru',
+        'telemost.360.yandex.ru',
+      }.contains(uri.host) ||
+      !RegExp(r'^/j/[^/\s]+/?$').hasMatch(uri.path) ||
+      RegExp(r'\s').hasMatch(text)) {
+    return null;
+  }
+  return Conference(type: ConferenceType.telemost, joinUrl: text);
+}
+
 /// Распознавание видеоссылок в событии (FR-M1).
 ///
 /// Сканирует произвольный текст (location + description + conferenceData) и

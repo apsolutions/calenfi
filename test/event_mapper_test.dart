@@ -23,6 +23,32 @@ void main() {
 
   group('EventMapper — автодетект видеовстречи (FR-M1)', () {
     test(
+      'pasted Telemost stays the join link after syncing a native Meet',
+      () async {
+        const pasted = Conference(
+          type: ConferenceType.telemost,
+          joinUrl: 'https://telemost.yandex.ru/j/123456',
+        );
+        final imported = CalendarEvent(
+          id: 'reloaded',
+          calendarId: 'c',
+          title: 'call',
+          startUtc: DateTime.utc(2030),
+          endUtc: DateTime.utc(2030, 1, 1, 1),
+          source: const EventSource(accountId: 'g', calendarId: 'c'),
+          conference: const Conference(
+            type: ConferenceType.meet,
+            joinUrl: 'https://meet.google.com/abc-abcd-abc',
+          ),
+          description: descriptionWithConference('Agenda', pasted),
+        );
+        final saved = mapper.toDomain(
+          await insertAndRead(mapper.toCompanion(imported)),
+        );
+        expect(saved.conference!.joinUrl, pasted.joinUrl);
+      },
+    );
+    test(
       'конференция распознаётся из описания, если не сохранена явно',
       () async {
         final row = await insertAndRead(
@@ -60,27 +86,30 @@ void main() {
     });
   });
 
-  test('конференция сохраняет выбранную учётную запись при round-trip', () async {
-    final event = CalendarEvent(
-      id: 'telemost-pending',
-      calendarId: 'yandex-calendar',
-      title: 'Созвон',
-      startUtc: DateTime.utc(2026, 9, 2, 10),
-      endUtc: DateTime.utc(2026, 9, 2, 11),
-      conference: const Conference.pending(
-        ConferenceType.telemost,
-        accountId: 'acc-yandex',
-      ),
-      source: const EventSource(
-        accountId: 'acc-yandex',
+  test(
+    'конференция сохраняет выбранную учётную запись при round-trip',
+    () async {
+      final event = CalendarEvent(
+        id: 'telemost-pending',
         calendarId: 'yandex-calendar',
-      ),
-    );
+        title: 'Созвон',
+        startUtc: DateTime.utc(2026, 9, 2, 10),
+        endUtc: DateTime.utc(2026, 9, 2, 11),
+        conference: const Conference.pending(
+          ConferenceType.telemost,
+          accountId: 'acc-yandex',
+        ),
+        source: const EventSource(
+          accountId: 'acc-yandex',
+          calendarId: 'yandex-calendar',
+        ),
+      );
 
-    final row = await insertAndRead(mapper.toCompanion(event));
-    final decoded = mapper.toDomain(row);
-    expect(decoded.conference?.type, ConferenceType.telemost);
-    expect(decoded.conference?.accountId, 'acc-yandex');
-    expect(decoded.conference?.isReady, isFalse);
-  });
+      final row = await insertAndRead(mapper.toCompanion(event));
+      final decoded = mapper.toDomain(row);
+      expect(decoded.conference?.type, ConferenceType.telemost);
+      expect(decoded.conference?.accountId, 'acc-yandex');
+      expect(decoded.conference?.isReady, isFalse);
+    },
+  );
 }

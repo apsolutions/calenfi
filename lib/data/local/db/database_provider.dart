@@ -47,7 +47,10 @@ QueryExecutor _openConnection() {
     // только второе соединение держит транзакцию записи.
     return NativeDatabase.createInBackground(
       file,
-      setup: (db) => db.execute('PRAGMA busy_timeout = 15000;'),
+      setup: (db) {
+        db.execute('PRAGMA busy_timeout = 15000');
+        if (Platform.isAndroid) db.execute('PRAGMA journal_mode = WAL');
+      },
     );
   });
 }

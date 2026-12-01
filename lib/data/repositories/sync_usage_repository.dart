@@ -79,7 +79,7 @@ class SyncUsageRepository {
   Future<void> recordOpening(
     DateTime local,
     List<Account> accounts,
-  ) => db.transaction(() async {
+  ) => db.writeTransaction(() async {
     final now = local.toUtc();
     final latest = await latestSuccessful();
     final automatic = accounts

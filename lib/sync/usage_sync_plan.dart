@@ -174,20 +174,21 @@ class UsageSyncPlan {
           math.pow(.5, dayAges[day]! / historyHalfLifeDays).toDouble() /
               dayCounts[day]!,
           day,
+          ((opening.weekMinute + nearest.inMinutes) % (7 * 1440)) ~/ 1440 + 1,
         ),
       );
     }
     final meetingDays = meetingMatches.map((m) => m.day).toSet().length;
-    Duration? meetingOffset;
-    if (meetingDays >= minimumMeetingObservationDays) {
-      meetingMatches.sort((a, b) => a.offsetMinutes.compareTo(b.offsetMinutes));
-      final matchWeight = meetingMatches.fold(
+    Duration? offsetFor(List<_MeetingOpeningMatch> matches) {
+      if (matches.map((m) => m.day).toSet().length < minimumMeetingObservationDays) return null;
+      matches.sort((a, b) => a.offsetMinutes.compareTo(b.offsetMinutes));
+      final matchWeight = matches.fold(
         0.0,
         (sum, match) => sum + match.weight,
       );
       var accumulated = 0.0;
-      var medianMinutes = meetingMatches.last.offsetMinutes;
-      for (final match in meetingMatches) {
+      var medianMinutes = matches.last.offsetMinutes;
+      for (final match in matches) {
         accumulated += match.weight;
         if (accumulated >= matchWeight / 2) {
           medianMinutes = match.offsetMinutes;
@@ -195,10 +196,15 @@ class UsageSyncPlan {
         }
       }
       final quantized = (medianMinutes / bucketMinutes).round() * bucketMinutes;
-      meetingOffset = Duration(
+      return Duration(
         minutes: quantized.clamp(0, maximumBeforeMeeting.inMinutes).toInt(),
       );
     }
+    final meetingOffset = offsetFor(meetingMatches);
+    final offsets = {
+      for (var day = 1; day <= 7; day++)
+        day: offsetFor(meetingMatches.where((m) => m.weekday == day).toList()),
+    };
 
     final nowUtc = now.toUtc();
     final predictionEnd = nowUtc.add(meetingPredictionHorizon);
@@ -220,8 +226,9 @@ class UsageSyncPlan {
       // Personal history may add an earlier access point (for example when the
       // user habitually opens the meeting card ten minutes before it starts),
       // but can never suppress the meeting-start prediction above.
-      if (meetingOffset != null && meetingOffset > Duration.zero) {
-        included = addPrediction(meeting.subtract(meetingOffset)) || included;
+      final offset = offsets[meeting.toLocal().weekday] ?? meetingOffset;
+      if (offset != null && offset > Duration.zero) {
+        included = addPrediction(meeting.subtract(offset)) || included;
       }
       if (included) {
         upcomingMeetings.add(meeting.microsecondsSinceEpoch);
@@ -250,11 +257,10 @@ class UsageSyncPlan {
     final instant = local.toUtc();
     final meetingWindowStart = instant.subtract(freshness);
     final meetingWindowEnd = instant.add(lead + const Duration(minutes: 1));
-    for (final prediction in _meetingOpeningPredictions) {
-      if (!prediction.isBefore(meetingWindowStart) &&
-          !prediction.isAfter(meetingWindowEnd)) {
-        return true;
-      }
+    final first = _lowerBound(_meetingOpeningPredictions, meetingWindowStart);
+    if (first < _meetingOpeningPredictions.length &&
+        !_meetingOpeningPredictions[first].isAfter(meetingWindowEnd)) {
+      return true;
     }
     for (var seconds = 0; seconds <= lead.inSeconds + 60; seconds += 60) {
       final minute = CalendarOpening.minuteOfWeek(
@@ -344,9 +350,10 @@ class UsageSyncPlan {
 }
 
 class _MeetingOpeningMatch {
-  const _MeetingOpeningMatch(this.offsetMinutes, this.weight, this.day);
+  const _MeetingOpeningMatch(this.offsetMinutes, this.weight, this.day, this.weekday);
 
   final double offsetMinutes;
   final double weight;
   final int day;
+  final int weekday;
 }

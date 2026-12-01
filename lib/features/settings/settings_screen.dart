@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/version.dart';
+import '../../app/conference_defaults.dart';
+import '../../data/secure/credential_source.dart';
+import '../event_editor/conference_options.dart';
 import '../../app/locale_provider.dart';
 import '../../app/interface_scale.dart';
 import '../../app/providers.dart';
@@ -221,36 +224,29 @@ class _AccountCalendars extends ConsumerWidget {
       }
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // заголовок аккаунта + tristate «выбрать все»
-        InkWell(
-          onTap: calendars.isEmpty ? null : () => setAll(!(groupValue ?? false)),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Row(
-              children: [
-                Checkbox(
-                  tristate: true,
-                  value: groupValue,
-                  onChanged: calendars.isEmpty
-                      ? null
-                      : (_) => setAll(!(groupValue ?? false)),
-                ),
-                Icon(_providerIcon(account.provider),
-                    size: 16, color: Colors.grey),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(account.displayName,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, color: Colors.grey)),
-                ),
-              ],
-            ),
+    return ExpansionTile(
+      key: PageStorageKey('settings-calendars-${account.id}'),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+      leading: Checkbox(
+        tristate: true,
+        value: groupValue,
+        onChanged: calendars.isEmpty
+            ? null
+            : (_) => setAll(!(groupValue ?? false)),
+      ),
+      title: Row(
+        children: [
+          Icon(_providerIcon(account.provider), size: 16, color: Colors.grey),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(account.displayName,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
-        ),
+        ],
+      ),
+      subtitle: Text('$visibleCount / ${calendars.length}'),
+      children: [
         for (final c in calendars)
           CheckboxListTile(
             dense: true,
@@ -258,18 +254,25 @@ class _AccountCalendars extends ConsumerWidget {
             contentPadding: const EdgeInsets.only(left: 24, right: 8),
             value: c.visible,
             onChanged: (v) => repo.setCalendarVisible(c.id, v ?? false),
-            secondary: TextButton.icon(
-              onPressed: () => _pickReminder(context, repo, c),
-              icon: Icon(
-                  c.defaultReminderMinutes == null
-                      ? Icons.notifications_off_outlined
-                      : Icons.notifications_active_outlined,
-                  size: 16),
-              label: Text(_reminderLabel(context, c.defaultReminderMinutes),
-                  style: const TextStyle(fontSize: 12)),
-              style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 6)),
+            secondary: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!c.readOnly) _ConferenceDefaultMenu(calendar: c),
+                TextButton.icon(
+                  onPressed: () => _pickReminder(context, repo, c),
+                  icon: Icon(
+                    c.defaultReminderMinutes == null
+                        ? Icons.notifications_off_outlined
+                        : Icons.notifications_active_outlined,
+                    size: 16,
+                  ),
+                  label: Text(_reminderLabel(context, c.defaultReminderMinutes),
+                      style: const TextStyle(fontSize: 12)),
+                  style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 6)),
+                ),
+              ],
             ),
             title: Row(
               children: [
@@ -311,6 +314,37 @@ class _AccountCalendars extends ConsumerWidget {
             child: Text(l10n.setNoCalendars,
                 style: const TextStyle(color: Colors.grey)),
           ),
+      ],
+    );
+  }
+}
+
+class _ConferenceDefaultMenu extends ConsumerWidget {
+  const _ConferenceDefaultMenu({required this.calendar});
+  final Calendar calendar;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final options = conferenceOptions(calendar.id, [calendar],
+        ref.watch(accountsStreamProvider).value ?? const <Account>[],
+        CredentialSource.load());
+    final key = ref.watch(conferenceDefaultsProvider)[calendar.id];
+    final selected = options.where((o) => o.key == key).firstOrNull;
+    return PopupMenuButton<String>(
+      key: ValueKey('conference-default-${calendar.id}'),
+      tooltip: '${l10n.setDefaultConference}: ${selected?.service ?? l10n.edNone}',
+      icon: Icon(selected == null ? Icons.videocam_off_outlined : Icons.videocam_outlined),
+      initialValue: selected?.key ?? 'none',
+      onSelected: (value) => ref.read(conferenceDefaultsProvider.notifier)
+          .set(calendar.id, value == 'none' ? null : value),
+      itemBuilder: (_) => [
+        PopupMenuItem(enabled: false, child: Text(l10n.setDefaultConference)),
+        PopupMenuItem(value: 'none', child: Text(l10n.edNone)),
+        for (final option in options)
+          PopupMenuItem(value: option.key,
+              child: Text(option.accountId == null ? option.service
+                  : '${option.service} · ${option.account}')),
       ],
     );
   }

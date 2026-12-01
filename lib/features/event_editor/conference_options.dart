@@ -1,6 +1,53 @@
 import '../../domain/models/account.dart';
 import '../../domain/models/calendar.dart';
+import '../../domain/models/enums.dart';
+import '../../data/secure/credential_source.dart';
 import '../../domain/providers/yandex_caldav.dart';
+
+class ConferenceOption {
+  const ConferenceOption(this.type, this.accountId, this.account, this.service);
+  final ConferenceType type;
+  final String? accountId;
+  final String account;
+  final String service;
+  String get key => '${type.name}|${accountId ?? ''}';
+}
+
+List<ConferenceOption> conferenceOptions(
+  String? calendarId,
+  List<Calendar> calendars,
+  List<Account> accounts,
+  CredentialSource creds,
+) {
+  final native = yandexTelemostAccountForCalendar(
+    calendarId: calendarId,
+    calendars: calendars,
+    accounts: accounts,
+  );
+  return [
+    for (final a in accounts)
+      if (a.provider == ProviderType.graph)
+        ConferenceOption(ConferenceType.teams, a.id, a.email, 'Teams')
+      else if (a.provider == ProviderType.google)
+        ConferenceOption(ConferenceType.meet, a.id, a.email, 'Meet'),
+    if (native != null)
+      ConferenceOption(
+        ConferenceType.telemost,
+        native.id,
+        native.email,
+        'Telemost',
+      ),
+    if (creds.zoomClientId != null)
+      const ConferenceOption(ConferenceType.zoom, null, 'Zoom', 'Zoom'),
+    if (native == null && creds.telemostToken != null)
+      const ConferenceOption(
+        ConferenceType.telemost,
+        null,
+        'Telemost',
+        'Telemost',
+      ),
+  ];
+}
 
 /// Returns the Yandex account that owns the selected calendar and can ask the
 /// CalDAV server to create Telemost natively.

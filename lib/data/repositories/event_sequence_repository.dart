@@ -24,7 +24,7 @@ class EventSequenceRepository {
     bool? fresh,
     DateTime? providerCreated,
     DateTime? providerModified,
-  }) => db.transaction(() async {
+  }) => db.writeTransaction(() async {
     await db.customStatement(
       'INSERT INTO usage_sequence(observed_ms, week_minute, kind, origin, '
       'calendar_id, event_id, start_ms, previous_start_ms, start_week_minute, '

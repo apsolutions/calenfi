@@ -32,12 +32,14 @@ Future<void> runBackgroundSyncEntrypoint() async {
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
   const channel = MethodChannel('ru.apsolutions.calenfi/background');
+  var ok = false;
   try {
     if (!await _askLiveApp()) await _syncHeadless();
+    ok = true;
   } on Object catch (e, st) {
     DiagLog.instance.error('bg', 'фоновая синхронизация не удалась', e, st);
   } finally {
-    await channel.invokeMethod<void>('done');
+    await channel.invokeMethod<void>('done', {'ok': ok});
   }
 }
 
@@ -58,7 +60,9 @@ Future<bool> _askLiveApp() async {
       IsolateNameServer.removePortNameMapping(kUiSyncPortName);
       return false;
     }
-    await answers.moveNext().timeout(_budget, onTimeout: () => false);
+    if (!await answers.moveNext().timeout(_budget) || answers.current != 'done') {
+      throw StateError('UI background refresh did not finish successfully');
+    }
     return true;
   } finally {
     reply.close();
@@ -77,13 +81,7 @@ Future<void> _syncHeadless() async {
 
   final container = ProviderContainer();
   try {
-    final synced = await syncDueAccounts(container).timeout(
-      _budget,
-      onTimeout: () {
-        DiagLog.instance.add('bg', 'время вышло, часть аккаунтов не успела');
-        return -1;
-      },
-    );
+    final synced = await syncDueAccounts(container).timeout(_budget);
     await pushAgendaWidgetOnce(container);
     await rescheduleNotificationsOnce(container);
     DiagLog.instance.add('bg', 'готово, аккаунтов синхронизировано: $synced');
@@ -118,7 +116,7 @@ Future<int> syncDueAccounts(ProviderContainer container) async {
       normalInterval: interval,
     )) {
       started++;
-      unawaited(engine.syncAccount(a));
+      unawaited(engine.syncAccount(a, automatic: true));
     }
   }
   await engine.whenIdle();

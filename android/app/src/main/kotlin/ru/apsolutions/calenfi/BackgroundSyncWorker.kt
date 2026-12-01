@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /// и запускает Dart-функцию `calenfiBackgroundSync` в отдельном движке без
 /// интерфейса. Она синхронизирует просроченные аккаунты, обновляет домашний
 /// виджет и напоминания и сообщает «done».
-class BackgroundSyncWorker(context: Context, params: WorkerParameters) :
+open class BackgroundSyncWorker(context: Context, params: WorkerParameters) :
     ListenableWorker(context, params) {
 
     private val main = Handler(Looper.getMainLooper())
@@ -42,10 +42,23 @@ class BackgroundSyncWorker(context: Context, params: WorkerParameters) :
         CallbackToFutureAdapter.getFuture { completer ->
             main.post {
                 try {
-                    if (!running.compareAndSet(false, true)) {
-                        completer.set(Result.retry())
+                    // Old timestamp-named jobs may still wake during upgrade.
+                    if (javaClass == BackgroundSyncWorker::class.java) {
+                        schedule(applicationContext)
+                        completer.set(Result.success())
                         return@post
                     }
+                    val slot = tags.firstOrNull { it in slots }
+                    val prefs = contextPrefs(applicationContext)
+                    if (slot != null && prefs.getString("pending", null) == slot) {
+                        prefs.edit().remove("pending").remove("due").apply()
+                    }
+                    if (!running.compareAndSet(false, true)) {
+                        // Already covered by the active pass, which replans on finish.
+                        completer.set(Result.success())
+                        return@post
+                    }
+                    activeSlot = slot
                     ownsRun = true
                     val loader = FlutterInjector.instance().flutterLoader()
                     loader.startInitialization(applicationContext)
@@ -61,7 +74,7 @@ class BackgroundSyncWorker(context: Context, params: WorkerParameters) :
                             } else if (call.method == "done") {
                                 result.success(null)
                                 release()
-                                completer.set(Result.success())
+                                completer.set(if (call.argument<Boolean>("ok") == true) Result.success() else Result.retry())
                             } else if (!AccountSyncChannel.handle(created, call, result)) {
                                 result.notImplemented()
                             }
@@ -89,6 +102,7 @@ class BackgroundSyncWorker(context: Context, params: WorkerParameters) :
         engine?.destroy()
         engine = null
         if (ownsRun) {
+            activeSlot = null
             ownsRun = false
             running.set(false)
         }
@@ -99,28 +113,36 @@ class BackgroundSyncWorker(context: Context, params: WorkerParameters) :
         private const val CHANNEL = "ru.apsolutions.calenfi/background"
         private const val ENTRYPOINT = "calenfiBackgroundSync"
         private const val WORK_NAME = "calenfi-background-sync"
+        private val slots = listOf("$WORK_NAME-next-A", "$WORK_NAME-next-B")
+        private var activeSlot: String? = null
+        private fun contextPrefs(context: Context) =
+            context.getSharedPreferences("sync-wake-v2", Context.MODE_PRIVATE)
 
         /// Keep only the next prediction; never replace/cancel a running job.
         /// A timestamp identity also coalesces calls from the UI and worker.
         fun schedulePredictive(context: Context, at: Long?) {
             val manager = WorkManager.getInstance(context.applicationContext)
-            val prefs = context.getSharedPreferences("sync-prediction", Context.MODE_PRIVATE)
-            val previous = prefs.getLong("next", 0)
+            val prefs = contextPrefs(context)
+            val pending = prefs.getString("pending", null)
             val now = System.currentTimeMillis()
-            if (previous > now && previous != at) {
-                manager.cancelUniqueWork("$WORK_NAME-predictive-$previous")
-            }
             if (at == null) {
-                prefs.edit().remove("next").apply()
+                if (pending != null && pending != activeSlot) manager.cancelUniqueWork(pending)
+                prefs.edit().remove("pending").remove("due").apply()
                 return
             }
-            prefs.edit().putLong("next", at).apply()
-            val request = OneTimeWorkRequest.Builder(BackgroundSyncWorker::class.java)
-                .setInitialDelay((at - now).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            val slot = pending?.takeIf { it != activeSlot } ?: slots.first { it != activeSlot }
+            // Do not postpone an earlier wake (including one delayed by Doze).
+            // KEEP also repairs the slot if the process died before enqueue.
+            val keep = pending == slot && prefs.getLong("due", Long.MAX_VALUE) <= at
+            val due = if (keep) prefs.getLong("due", at) else at
+            val request = OneTimeWorkRequest.Builder(CalendarRefreshWorker::class.java)
+                .addTag(slot)
+                .setInitialDelay((due - now).coerceAtLeast(0), TimeUnit.MILLISECONDS)
                 .setConstraints(Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            manager.enqueueUniqueWork("$WORK_NAME-predictive-$at", ExistingWorkPolicy.KEEP, request)
+            manager.enqueueUniqueWork(slot, if (keep) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE, request)
+            prefs.edit().putString("pending", slot).putLong("due", due).apply()
         }
 
         /// Ставит периодическую задачу. Вызывается при каждом запуске
@@ -128,7 +150,7 @@ class BackgroundSyncWorker(context: Context, params: WorkerParameters) :
         /// повторная постановка с тем же именем задачу не дублирует.
         fun schedule(context: Context) {
             val request = PeriodicWorkRequest.Builder(
-                BackgroundSyncWorker::class.java,
+                CalendarRefreshWorker::class.java,
                 15,
                 TimeUnit.MINUTES,
             )
@@ -138,12 +160,19 @@ class BackgroundSyncWorker(context: Context, params: WorkerParameters) :
                         .build(),
                 )
                 .build()
-            WorkManager.getInstance(context.applicationContext)
+            val manager = WorkManager.getInstance(context.applicationContext)
+            // All 0.3.30 jobs have this implicit class tag, including lost
+            // timestamp names. New work uses a distinct class and periodic name.
+            manager.cancelAllWorkByTag(BackgroundSyncWorker::class.java.name)
+            manager
                 .enqueueUniquePeriodicWork(
-                    WORK_NAME,
+                    "$WORK_NAME-periodic-v2",
                     ExistingPeriodicWorkPolicy.UPDATE,
                     request,
                 )
         }
     }
 }
+
+class CalendarRefreshWorker(context: Context, params: WorkerParameters) :
+    BackgroundSyncWorker(context, params)

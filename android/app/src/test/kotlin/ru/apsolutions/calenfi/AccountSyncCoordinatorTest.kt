@@ -12,9 +12,9 @@ class AccountSyncCoordinatorTest {
         guard.acquire("a", background, "bg") { grants.add("bg") }
         guard.acquire("a", ui, "ui") { grants.add("ui") }
         guard.acquire("b", ui, "other") { grants.add("other") }
-        assertEquals(listOf("bg", "other"), grants)
+        assertEquals(listOf("bg"), grants)
         guard.release("a", background, "bg")
-        assertEquals(listOf("bg", "other", "ui"), grants)
+        assertEquals(listOf("bg", "ui", "other"), grants)
     }
 
     @Test fun staleReleaseCannotUnlockAnotherPass() {

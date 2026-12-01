@@ -402,6 +402,15 @@ class L10nRu extends L10n {
   String get edConference => 'Видеовстреча';
 
   @override
+  String get edPasteTelemost => 'Вставить ссылку Телемоста';
+
+  @override
+  String get edInvalidTelemost => 'Введите ссылку на встречу Телемоста';
+
+  @override
+  String get setDefaultConference => 'Видеовстреча по умолчанию';
+
+  @override
   String get edConnectAccount => 'Подключить аккаунт';
 
   @override

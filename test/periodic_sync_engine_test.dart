@@ -18,7 +18,7 @@ class _CountingEngine implements SyncEngine {
   final synced = <String>[];
 
   @override
-  Future<AccountSyncReport> syncAccount(Account acc) async {
+  Future<AccountSyncReport> syncAccount(Account acc, {bool automatic = false}) async {
     synced.add(acc.id);
     return AccountSyncReport(acc.id);
   }

@@ -102,7 +102,7 @@ class EventRepository {
   }
 
   Future<void> _putLocal(CalendarEvent event, {required bool dirty}) =>
-      _db.transaction(() async {
+      _db.writeTransaction(() async {
         final id = await resolveEventId(event.id);
         if (id != event.id) {
           final current = await getById(id);
@@ -206,7 +206,7 @@ class EventRepository {
     DateTime? windowEnd,
     Set<String> keepIds = const {},
   }) async {
-    await _db.transaction(() async {
+    await _db.writeTransaction(() async {
       final sequence = EventSequenceRepository(_db);
       final beforePull = await sequence.snapshot(calendarId);
       // Read protection at commit time, not before the network await. Staged
@@ -310,7 +310,7 @@ class EventRepository {
     String oldId,
     CalendarEvent updated,
   ) async {
-    await _db.transaction(() async {
+    await _db.writeTransaction(() async {
       await _db
           .into(_db.events)
           .insertOnConflictUpdate(_mapper.toCompanion(updated, dirty: true));
@@ -372,7 +372,7 @@ class EventRepository {
     String op,
     String eventId, [
     Map<String, dynamic> payload = const {},
-  ]) => _db.transaction(() async {
+  ]) => _db.writeTransaction(() async {
     eventId = await resolveEventId(eventId);
     final row = await (_db.select(
       _db.events,
@@ -399,7 +399,7 @@ class EventRepository {
     CalendarEvent event,
     String op, [
     Map<String, dynamic> payload = const {},
-  ]) => _db.transaction(() async {
+  ]) => _db.writeTransaction(() async {
     await putLocalDirty(event);
     await enqueue(op, event.id, payload);
   });
@@ -409,7 +409,7 @@ class EventRepository {
   Future<int> queueInviteResponse(
     CalendarEvent reference,
     ResponseStatus response,
-  ) => _db.transaction(() async {
+  ) => _db.writeTransaction(() async {
     final current = await getByReference(reference.id);
     if (current == null || current.isCancelled) {
       throw StateError('Приглашение удалено или отменено');
@@ -449,7 +449,7 @@ class EventRepository {
     OutboxData item,
     CalendarEvent sent,
     CalendarEvent saved,
-  ) => _db.transaction(() async {
+  ) => _db.writeTransaction(() async {
     final current = await getById(sent.id);
     if (current != null) {
       final remaining =

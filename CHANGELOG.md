@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.31] - 2026-12-01
+
+### Added
+- Attach an existing Telemost meeting link from the event editor without creating a new room.
+- Choose a default video service and host per calendar in Settings. New events follow the selected calendar's default; switching calendars preserves a pasted link.
+
+### Fixed
+- Keep the attendee field focused after Enter so several people can be added from the keyboard.
+- Reuse scheduled Android sync jobs and avoid retrying a duplicate wake already covered by an active refresh.
+- When foreground and background calendar writers contend for SQLite, retry acquiring the write reservation without replaying the edit.
+- Take weekday-specific meeting-opening patterns into account when scheduling a refresh.
+
 ## [0.3.30] - 2026-11-03
 
 ### Added
@@ -727,7 +739,8 @@ First public release.
   (libsecret / Keychain / DPAPI), with an encrypted-at-rest file fallback and
   `flutter_secure_storage` on mobile.
 
-[Unreleased]: https://github.com/apsolutions/calenfi/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/apsolutions/calenfi/compare/v0.3.31...HEAD
+[0.3.31]: https://github.com/apsolutions/calenfi/compare/v0.3.30...v0.3.31
 [0.3.4]: https://github.com/apsolutions/calenfi/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/apsolutions/calenfi/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/apsolutions/calenfi/compare/v0.3.1...v0.3.2

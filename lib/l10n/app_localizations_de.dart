@@ -398,6 +398,15 @@ class L10nDe extends L10n {
   String get edConference => 'Videokonferenz';
 
   @override
+  String get edPasteTelemost => 'Telemost-Link einfügen';
+
+  @override
+  String get edInvalidTelemost => 'Geben Sie einen Telemost-Meetinglink ein';
+
+  @override
+  String get setDefaultConference => 'Standard-Videokonferenzdienst';
+
+  @override
   String get edConnectAccount => 'Konto verbinden';
 
   @override

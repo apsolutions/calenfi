@@ -58,3 +58,16 @@ String? descriptionWithConference(String? description, Conference? conf) {
       ? line
       : '$line\n\n$description';
 }
+
+/// Strip only the invitation line Calenfi generated, never user-authored prose.
+String? withoutConferenceLine(String? description, Conference? previous) {
+  if (description == null || previous == null || !previous.isReady) return description;
+  final line = descriptionWithConference(null, previous)!;
+  if (description == line) return null;
+  for (final separator in ['\n\n', '\r\n\r\n']) {
+    if (description.startsWith('$line$separator')) {
+      return description.substring(line.length + separator.length);
+    }
+  }
+  return description;
+}

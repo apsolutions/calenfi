@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../app/providers.dart';
+import '../../app/conference_defaults.dart';
+import '../../services/conference_parser.dart';
 import '../../data/local/db/database.dart' show ContactRow;
 import '../../domain/models/attendee.dart';
 import '../../domain/models/calendar.dart';
@@ -97,6 +99,10 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   late ShowAs _showAs;
   late EventVisibility _visibility;
   ConferenceType? _conference;
+  final _link = TextEditingController();
+  bool _pastingLink = false;
+  bool _linkError = false;
+  late bool _followDefault;
   String? _conferenceAccountId; // УЗ-хост встречи
   late List<Attendee> _attendees;
 
@@ -113,6 +119,10 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   void initState() {
     super.initState();
     final e = widget.existing;
+    _followDefault = e == null;
+    if (e?.conference?.type == ConferenceType.telemost) {
+      _link.text = e!.conference!.joinUrl;
+    }
     _title = TextEditingController(text: e?.title ?? '');
     _location = TextEditingController(text: e?.location ?? '');
     // «Заметки» — личные заметки Calenfi (повестка, подготовка), а не
@@ -154,6 +164,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     _title.dispose();
     _location.dispose();
     _notes.dispose();
+    _link.dispose();
     super.dispose();
   }
 
@@ -175,6 +186,13 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       _applyCalendarSelection(cals.isNotEmpty ? cals.first.id : null, cals);
     }
 
+    final opts = _confOptions();
+    if (_followDefault) {
+      final key = ref.watch(conferenceDefaultsProvider)[_calendarId];
+      final match = opts.where((o) => o.key == key).firstOrNull;
+      _conference = match?.type;
+      _conferenceAccountId = match?.accountId;
+    }
     return Column(
       children: [
         // шапка диалога
@@ -251,7 +269,23 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
               _calendarPicker(cals),
               _showAsRow(),
               _visibilityRow(),
-              _conferenceRow(),
+              _conferenceRow(opts),
+              if (_pastingLink)
+                TextField(
+                  key: const ValueKey('editor-telemost-url'),
+                  controller: _link,
+                  autofocus: true,
+                  autocorrect: false,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: l10n.edPasteTelemost,
+                    hintText: 'https://telemost.yandex.ru/j/…',
+                    errorText: _linkError ? l10n.edInvalidTelemost : null,
+                  ),
+                  onChanged: (_) {
+                    if (_linkError) setState(() => _linkError = false);
+                  },
+                ),
               const Divider(height: 24),
               _inviteesSection(),
               const SizedBox(height: 8),
@@ -310,10 +344,9 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
           displayStringForOption: (c) => '${c.displayName} <${c.email}>',
           onSelected: (c) {
             _addInviteeEmail(c.email, c.displayName);
-            // Autocomplete проставляет в поле displayString ПОСЛЕ onSelected —
-            // поэтому чистим на следующем кадре, иначе строка не очищается.
+            // Очищаем после того, как Autocomplete завершит выбор подсказки.
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              _inviteeCtl?.clear();
+              if (mounted) _inviteeCtl?.clear();
             });
           },
           fieldViewBuilder: (context, controller, focusNode, onSubmit) {
@@ -328,13 +361,15 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
                       hintText: l10n.edInviteeHint,
                       isDense: true,
                     ),
+                    // Enter подтверждает одного участника, а не завершает ввод
+                    // всего списка. Стандартный обработчик Done снимает фокус.
+                    onEditingComplete: () {},
                     onSubmitted: (v) {
                       // Есть подсказки → Enter выбирает выделенную (onSubmit →
                       // onSelected добавит участника), затем чистим поле. Иначе,
                       // если введён «сырой» email — добавляем его вручную.
                       if (_matchingContacts(v).isNotEmpty) {
                         onSubmit();
-                        controller.clear();
                       } else if (v.trim().contains('@')) {
                         _addInviteeEmail(v.trim(), null);
                         controller.clear();
@@ -489,42 +524,11 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   /// сервисы по токену. Telemost для Yandex CalDAV заводится
   /// самим календарём, поэтому показываем его для выбранной Yandex-УЗ
   /// даже без отдельного OAuth-токена.
-  List<_ConfOption> _confOptions() {
-    final accts = ref.watch(accountsStreamProvider).value ?? const <Account>[];
-    final calendars =
-        ref.watch(calendarsListProvider).value ?? const <Calendar>[];
-    final creds = CredentialSource.load();
-    final out = <_ConfOption>[];
-    for (final a in accts) {
-      if (a.provider == ProviderType.graph) {
-        out.add(_ConfOption(ConferenceType.teams, a.id, a.email, 'Teams'));
-      } else if (a.provider == ProviderType.google) {
-        out.add(_ConfOption(ConferenceType.meet, a.id, a.email, 'Meet'));
-      }
-    }
-    final nativeTelemostAccount = yandexTelemostAccountForCalendar(
-      calendarId: _calendarId,
-      calendars: calendars,
-      accounts: accts,
-    );
-    if (nativeTelemostAccount != null) {
-      out.add(
-        _ConfOption(
-          ConferenceType.telemost,
-          nativeTelemostAccount.id,
-          nativeTelemostAccount.email,
-          'Telemost',
-        ),
-      );
-    }
-    if (creds.zoomClientId != null) {
-      out.add(_ConfOption(ConferenceType.zoom, null, 'Zoom', 'Zoom'));
-    }
-    if (nativeTelemostAccount == null && creds.telemostToken != null) {
-      out.add(
-        _ConfOption(ConferenceType.telemost, null, 'Telemost', 'Telemost'),
-      );
-    }
+  List<ConferenceOption> _confOptions() {
+    final out = conferenceOptions(_calendarId,
+        ref.watch(calendarsListProvider).value ?? const <Calendar>[],
+        ref.watch(accountsStreamProvider).value ?? const <Account>[],
+        CredentialSource.load());
     final existingConference = widget.existing?.conference;
     if (existingConference != null &&
         existingConference.isReady &&
@@ -539,7 +543,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       // host account is unavailable. This is informational and does not turn
       // an external link into a request for a native meeting.
       out.add(
-        _ConfOption(
+        ConferenceOption(
           existingConference.type,
           existingConference.accountId,
           conferenceLabel(existingConference.type),
@@ -550,9 +554,8 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     return out;
   }
 
-  Widget _conferenceRow() {
+  Widget _conferenceRow(List<ConferenceOption> opts) {
     final l10n = L10n.of(context);
-    final opts = _confOptions();
     var selectedKey = _conference == null
         ? null
         : '${_conference!.name}|${_conferenceAccountId ?? ''}';
@@ -572,10 +575,12 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
         final dropdown = DropdownButton<String?>(
           key: const ValueKey('event-editor-conference-dropdown'),
           isExpanded: true,
-          value: selectedKey,
+          value: _pastingLink ? 'paste' : selectedKey,
           hint: Text(l10n.edNone),
           items: [
             DropdownMenuItem(value: null, child: Text(l10n.edNone)),
+            DropdownMenuItem(value: 'paste', child: Text(l10n.edPasteTelemost,
+                maxLines: 1, overflow: TextOverflow.ellipsis)),
             for (final o in opts)
               DropdownMenuItem(
                 value: o.key,
@@ -603,7 +608,10 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
               ),
           ],
           onChanged: (key) => setState(() {
-            if (key == null) {
+            _followDefault = false;
+            _pastingLink = key == 'paste';
+            _linkError = false;
+            if (key == null || _pastingLink) {
               _conference = null;
               _conferenceAccountId = null;
             } else {
@@ -761,6 +769,9 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   );
 
   void _applyCalendarSelection(String? calendarId, List<Calendar> calendars) {
+    if (_isNew && !_pastingLink && calendarId != _calendarId) {
+      _followDefault = true;
+    }
     // Native Telemost belongs to the selected Yandex account. If the event is
     // moved to another provider/account, clear that choice rather than falling
     // through to the standalone API or sending a marker for the wrong account.
@@ -850,7 +861,13 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     final existing = widget.existing;
 
     Conference? conf = existing?.conference;
-    if (_conference == null) {
+    if (_pastingLink) {
+      conf = pastedTelemost(_link.text);
+      if (conf == null) {
+        setState(() => _linkError = true);
+        return;
+      }
+    } else if (_conference == null) {
       conf = null;
     } else if (conf?.type != _conference ||
         conf?.accountId != _conferenceAccountId) {
@@ -861,6 +878,10 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
 
     // Переговорка (если задана) — ресурс-участник, добавляем к людям.
     final attendees = List.of(_attendees);
+    final oldConf = existing?.conference;
+    final description = oldConf?.joinUrl == conf?.joinUrl
+        ? existing?.description
+        : withoutConferenceLine(existing?.description, oldConf);
 
     final event = CalendarEvent(
       id: existing?.id ?? '',
@@ -873,7 +894,9 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       timeZoneId: existing?.timeZoneId ?? 'Europe/Moscow',
       allDay: _allDay,
       location: _location.text.trim().isEmpty ? null : _location.text.trim(),
-      description: existing?.description,
+      description: _pastingLink
+          ? descriptionWithConference(description, conf)
+          : description,
       attendees: attendees,
       recurrenceRule: _recurrenceRule,
       recurrenceId: existing?.recurrenceId,
@@ -938,15 +961,4 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     }
     if (mounted) Navigator.pop(context);
   }
-}
-
-/// Опция поля «Видеовстреча»: сервис + УЗ-хост или сам standalone-сервис.
-/// [account] — что показываем крупно (адрес УЗ или имя сервиса).
-class _ConfOption {
-  const _ConfOption(this.type, this.accountId, this.account, this.service);
-  final ConferenceType type;
-  final String? accountId;
-  final String account;
-  final String service;
-  String get key => '${type.name}|${accountId ?? ''}';
 }

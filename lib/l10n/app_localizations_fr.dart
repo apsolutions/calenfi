@@ -398,6 +398,15 @@ class L10nFr extends L10n {
   String get edConference => 'Visioconférence';
 
   @override
+  String get edPasteTelemost => 'Coller un lien Telemost';
+
+  @override
+  String get edInvalidTelemost => 'Saisissez un lien de réunion Telemost';
+
+  @override
+  String get setDefaultConference => 'Service de visioconférence par défaut';
+
+  @override
   String get edConnectAccount => 'Connecter un compte';
 
   @override

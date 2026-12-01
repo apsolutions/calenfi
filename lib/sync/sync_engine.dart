@@ -157,8 +157,8 @@ class SyncEngine {
   /// работать: каждую минуту к нему добавлялся ещё один, они делили сеть и
   /// замедляли друг друга, а аккаунт показывал «превышен лимит времени», пока
   /// какой-нибудь из них не доходил до конца.
-  Future<AccountSyncReport> syncAccount(Account acc) {
-    final pass = _accountInFlight[acc.id] ??= _runPass(acc);
+  Future<AccountSyncReport> syncAccount(Account acc, {bool automatic = false}) {
+    final pass = _accountInFlight[acc.id] ??= _runPass(acc, automatic: automatic);
     return pass.timeout(
       softLimit,
       onTimeout: () {
@@ -180,12 +180,21 @@ class SyncEngine {
     }
   }
 
-  Future<AccountSyncReport> _runPass(Account acc) async {
+  Future<AccountSyncReport> _runPass(Account acc, {required bool automatic}) async {
     _setActive(1);
     var acquired = false;
     try {
       await acquireAccount?.call(acc.id);
       acquired = true;
+      if (automatic && acquireAccount != null) {
+        // The other engine may have serviced this deadline while we waited.
+        final current = (await accounts.allAccounts()).where((a) => a.id == acc.id).firstOrNull;
+        if (!_rerunRequested.contains(acc.id) && current?.isHealthy == true &&
+            current!.lastSyncUtc != null &&
+            (acc.lastSyncUtc == null || current.lastSyncUtc!.isAfter(acc.lastSyncUtc!))) {
+          return AccountSyncReport(acc.id);
+        }
+      }
       AccountSyncReport report;
       do {
         _rerunRequested.remove(acc.id);

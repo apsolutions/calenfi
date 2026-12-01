@@ -819,6 +819,24 @@ abstract class L10n {
   /// **'Video meeting'**
   String get edConference;
 
+  /// No description provided for @edPasteTelemost.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste Telemost link'**
+  String get edPasteTelemost;
+
+  /// No description provided for @edInvalidTelemost.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a Telemost meeting link'**
+  String get edInvalidTelemost;
+
+  /// No description provided for @setDefaultConference.
+  ///
+  /// In en, this message translates to:
+  /// **'Default video meeting service'**
+  String get setDefaultConference;
+
   /// No description provided for @edConnectAccount.
   ///
   /// In en, this message translates to:

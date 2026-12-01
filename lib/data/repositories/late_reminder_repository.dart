@@ -8,7 +8,7 @@ class LateReminderRepository {
   final AppDatabase db;
 
   Future<int?> claim(CalendarEvent event, DateTime now) =>
-      db.transaction(() async {
+      db.writeTransaction(() async {
         if (event.allDay ||
             event.isCancelled ||
             !event.endUtc.isAfter(now) ||

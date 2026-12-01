@@ -1,4 +1,6 @@
 import 'package:drift/drift.dart';
+import 'package:drift/isolate.dart' show DriftRemoteException;
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../../domain/models/enums.dart';
 
@@ -137,6 +139,34 @@ class Contacts extends Table {
 @DriftDatabase(tables: [Accounts, Calendars, Events, Outbox, Contacts])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
+
+  /// Acquire SQLite's writer reservation before taking a read snapshot.
+  /// Drift starts deferred transactions: upgrading two concurrent snapshots
+  /// to writers can fail immediately even with busy_timeout configured.
+  Future<T> writeTransaction<T>(Future<T> Function() action) async {
+    final elapsed = Stopwatch()..start();
+    var delayMs = 25;
+    while (true) {
+      var entered = false;
+      try {
+        return await transaction(() async {
+          await customStatement('UPDATE accounts SET id = id WHERE 0');
+          entered = true;
+          return action();
+        });
+      } catch (error) {
+        // SQLite can report BUSY immediately. Release the failed transaction
+        // before waiting, and never replay user code or a failed commit.
+        final cause = error is DriftRemoteException ? error.remoteCause : error;
+        if (entered || cause is! SqliteException || cause.resultCode != 5 ||
+            elapsed.elapsedMilliseconds >= 5000) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: delayMs));
+        if (delayMs < 200) delayMs *= 2;
+      }
+    }
+  }
 
   @override
   int get schemaVersion => 9;
