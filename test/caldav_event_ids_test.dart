@@ -83,13 +83,13 @@ void main() {
   );
 
   const mainCal = Calendar(
-    id: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+    id: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
     accountId: 'acc-yandex',
     name: 'me@example.org',
     color: 0,
   );
   const roomCal = Calendar(
-    id: 'acc-yandex|/calendars/me%40example.org/events-6352832/',
+    id: 'acc-yandex|/calendars/me%40example.org/events-10000002/',
     accountId: 'acc-yandex',
     name: 'Переговорка',
     color: 0,
@@ -114,8 +114,8 @@ void main() {
       reason: 'коллизия id: копия из скрытого календаря затрёт видимую',
     );
     // Токен календаря в id — последний сегмент пути коллекции.
-    expect(inMain.id, 'acc-yandex:events-10922764:interview-123@yandex.ru');
-    expect(inRoom.id, 'acc-yandex:events-6352832:interview-123@yandex.ru');
+    expect(inMain.id, 'acc-yandex:events-10000001:interview-123@yandex.ru');
+    expect(inRoom.id, 'acc-yandex:events-10000002:interview-123@yandex.ru');
     // Каждая копия привязана к своему календарю (видимость фильтрует отдельно).
     expect(inMain.calendarId, mainCal.id);
     expect(inRoom.calendarId, roomCal.id);
@@ -133,9 +133,9 @@ void main() {
   });
 
   test('legacy-префиксы UID схлопываются без коллизии календарей', () {
-    const uid = 'ea5c1418-3a71-4bd9-9728-c3a9ca1ce34e';
-    const mainPrefix = 'acc-yandex:events-10922764:';
-    const roomPrefix = 'acc-yandex:events-6352832:';
+    const uid = '00000000-0000-4000-8000-000000000001';
+    const mainPrefix = 'acc-yandex:events-10000001:';
+    const roomPrefix = 'acc-yandex:events-10000002:';
     final p = CalDavProvider(account: acc, password: 'x');
 
     VEvent event(String value) => VEvent(
@@ -181,10 +181,10 @@ void main() {
   test(
     'update legacy-id пишет чистый UID; повторный pull не меняет id',
     () async {
-      const uid = 'ea5c1418-3a71-4bd9-9728-c3a9ca1ce34e';
-      const prefix = 'acc-yandex:events-10922764:';
+      const uid = '00000000-0000-4000-8000-000000000001';
+      const prefix = 'acc-yandex:events-10000001:';
       const href =
-          '/calendars/me%40example.org/events-10922764/server-resource.ics';
+          '/calendars/me%40example.org/events-10000001/server-resource.ics';
       final adapter = _RecordingAdapter(
         (_) => ResponseBody.fromString('', 204),
       );
@@ -201,7 +201,7 @@ void main() {
         endUtc: DateTime.utc(2026, 8, 28, 13, 15),
         source: const EventSource(
           accountId: 'acc-yandex',
-          calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+          calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
           providerEventId: href,
           etag: '1787918567000',
         ),
@@ -217,7 +217,7 @@ void main() {
       );
       expect(
         adapter.requests.where((r) => r.method != 'GET').single.uri.path,
-        '/calendars/me%40example.org/events-10922764/server-resource.ics',
+        '/calendars/me%40example.org/events-10000001/server-resource.ics',
       );
       expect(
         adapter.requests.where((r) => r.method != 'GET').single.body,
@@ -253,7 +253,7 @@ void main() {
 
   test('create разделяет resource href, UID и локальный id', () async {
     const uid = 'local-uuid-1';
-    const prefix = 'acc-yandex:events-10922764:';
+    const prefix = 'acc-yandex:events-10000001:';
     final adapter = _RecordingAdapter(
       (_) => ResponseBody.fromString(
         '',
@@ -276,7 +276,7 @@ void main() {
       endUtc: DateTime.utc(2026, 8, 28, 13),
       source: const EventSource(
         accountId: 'acc-yandex',
-        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
         providerEventId: uid,
       ),
     );
@@ -286,7 +286,7 @@ void main() {
     expect(created.id, '$prefix$uid');
     expect(
       created.source.providerEventId,
-      '/calendars/me%40example.org/events-10922764/local-uuid-1.ics',
+      '/calendars/me%40example.org/events-10000001/local-uuid-1.ics',
     );
     expect(
       adapter.requests.where((r) => r.method != 'GET').single.body,
@@ -294,7 +294,7 @@ void main() {
     );
     expect(
       adapter.requests.where((r) => r.method != 'GET').single.uri.path,
-      '/calendars/me%40example.org/events-10922764/local-uuid-1.ics',
+      '/calendars/me%40example.org/events-10000001/local-uuid-1.ics',
     );
     expect(
       adapter.requests
@@ -307,8 +307,8 @@ void main() {
   });
 
   test('update мигрирует старый account-only локальный id', () async {
-    const uid = '5dac077e-7c73-4954-8f66-49c2bed3fc2a';
-    const prefix = 'acc-yandex:events-10922764:';
+    const uid = '00000000-0000-4000-8000-000000000002';
+    const prefix = 'acc-yandex:events-10000001:';
     final adapter = _RecordingAdapter((_) => ResponseBody.fromString('', 204));
     final p = CalDavProvider(
       account: acc,
@@ -323,9 +323,9 @@ void main() {
       endUtc: DateTime.utc(2026, 8, 28, 13),
       source: const EventSource(
         accountId: 'acc-yandex',
-        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
         providerEventId:
-            '/calendars/me%40example.org/events-10922764/account-only.ics',
+            '/calendars/me%40example.org/events-10000001/account-only.ics',
       ),
     );
 
@@ -344,14 +344,14 @@ void main() {
 
   test('delete адресует сохранённый href, а не строит URL из id', () async {
     const href =
-        '/calendars/me%40example.org/events-10922764/real-server-name.ics';
+        '/calendars/me%40example.org/events-10000001/real-server-name.ics';
     const report =
         '''
 <d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
   <d:response><d:href>$href</d:href><d:propstat><d:prop>
     <c:calendar-data><![CDATA[BEGIN:VCALENDAR\r
 BEGIN:VEVENT\r
-UID:5dac077e-7c73-4954-8f66-49c2bed3fc2a\r
+UID:00000000-0000-4000-8000-000000000002\r
 DTSTART:20260828T120000Z\r
 DTEND:20260828T130000Z\r
 END:VEVENT\r
@@ -370,15 +370,15 @@ END:VCALENDAR]]></c:calendar-data>
     );
     final event = CalendarEvent(
       id:
-          'acc-yandex:events-10922764:'
-          '5dac077e-7c73-4954-8f66-49c2bed3fc2a',
+          'acc-yandex:events-10000001:'
+          '00000000-0000-4000-8000-000000000002',
       calendarId: mainCal.id,
       title: 'Встреча',
       startUtc: DateTime.utc(2026, 8, 28, 12),
       endUtc: DateTime.utc(2026, 8, 28, 13),
       source: const EventSource(
         accountId: 'acc-yandex',
-        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
         providerEventId: href,
       ),
     );
@@ -388,7 +388,7 @@ END:VCALENDAR]]></c:calendar-data>
     expect(adapter.requests.map((r) => r.method), ['REPORT', 'DELETE']);
     expect(
       adapter.requests.last.uri.path,
-      '/calendars/me%40example.org/events-10922764/real-server-name.ics',
+      '/calendars/me%40example.org/events-10000001/real-server-name.ics',
     );
     expect(adapter.requests.last.uri.path, isNot(contains(event.id)));
   });
@@ -396,7 +396,7 @@ END:VCALENDAR]]></c:calendar-data>
   test('HTTP 404/4xx на DELETE не считается успехом', () async {
     const report = '''
 <d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
-  <d:response><d:href>/calendars/me/events-10922764/resource.ics</d:href>
+  <d:response><d:href>/calendars/me/events-10000001/resource.ics</d:href>
   <d:propstat><d:prop><c:calendar-data><![CDATA[BEGIN:VCALENDAR\r
 BEGIN:VEVENT\r
 UID:uid\r
@@ -417,15 +417,15 @@ END:VCALENDAR]]></c:calendar-data></d:prop>
       dio: _dioWith(adapter),
     );
     final event = CalendarEvent(
-      id: 'acc-yandex:events-10922764:uid',
+      id: 'acc-yandex:events-10000001:uid',
       calendarId: mainCal.id,
       title: 'Встреча',
       startUtc: DateTime.utc(2026, 8, 28, 12),
       endUtc: DateTime.utc(2026, 8, 28, 13),
       source: const EventSource(
         accountId: 'acc-yandex',
-        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
-        providerEventId: '/calendars/me/events-10922764/resource.ics',
+        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
+        providerEventId: '/calendars/me/events-10000001/resource.ics',
       ),
     );
 
@@ -464,7 +464,7 @@ END:VCALENDAR''';
         dio: _dioWith(adapter),
       );
       final event = CalendarEvent(
-        id: 'acc-yandex:events-10922764:series-uid',
+        id: 'acc-yandex:events-10000001:series-uid',
         calendarId: mainCal.id,
         title: 'Серия',
         startUtc: DateTime.utc(2026, 8, 28, 12),
@@ -472,8 +472,8 @@ END:VCALENDAR''';
         recurrenceRule: 'FREQ=WEEKLY',
         source: const EventSource(
           accountId: 'acc-yandex',
-          calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
-          providerEventId: '/calendars/me/events-10922764/series.ics',
+          calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
+          providerEventId: '/calendars/me/events-10000001/series.ics',
           etag: 'stale-saved-etag',
         ),
       );
@@ -509,7 +509,7 @@ END:VCALENDAR''';
         dio: _dioWith(adapter),
       );
       final event = CalendarEvent(
-        id: 'acc-yandex:events-10922764:series-uid',
+        id: 'acc-yandex:events-10000001:series-uid',
         calendarId: mainCal.id,
         title: 'Серия',
         startUtc: DateTime.utc(2026, 8, 28, 12),
@@ -517,8 +517,8 @@ END:VCALENDAR''';
         recurrenceRule: 'FREQ=WEEKLY',
         source: const EventSource(
           accountId: 'acc-yandex',
-          calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
-          providerEventId: '/calendars/me/events-10922764/series.ics',
+          calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
+          providerEventId: '/calendars/me/events-10000001/series.ics',
           etag: '1787918567000',
         ),
       );
@@ -538,7 +538,7 @@ END:VCALENDAR''';
       dio: _dioWith(adapter),
     );
     final occurrence = CalendarEvent(
-      id: 'acc-yandex:events-10922764:series-uid:1787929200000',
+      id: 'acc-yandex:events-10000001:series-uid:1787929200000',
       calendarId: mainCal.id,
       title: 'Экземпляр серии',
       startUtc: DateTime.utc(2026, 8, 28, 15),
@@ -547,8 +547,8 @@ END:VCALENDAR''';
       recurrenceId: '1787929200000',
       source: const EventSource(
         accountId: 'acc-yandex',
-        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
-        providerEventId: '/calendars/me/events-10922764/series.ics',
+        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
+        providerEventId: '/calendars/me/events-10000001/series.ics',
         etag: '1787918567000',
       ),
     );
@@ -572,7 +572,7 @@ END:VCALENDAR''';
       dio: _dioWith(adapter),
     );
     final master = CalendarEvent(
-      id: 'acc-yandex:events-10922764:series-uid',
+      id: 'acc-yandex:events-10000001:series-uid',
       calendarId: mainCal.id,
       title: 'Серия',
       startUtc: DateTime.utc(2026, 8, 28, 15),
@@ -580,8 +580,8 @@ END:VCALENDAR''';
       recurrenceRule: 'FREQ=WEEKLY',
       source: const EventSource(
         accountId: 'acc-yandex',
-        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
-        providerEventId: '/calendars/me/events-10922764/series.ics',
+        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
+        providerEventId: '/calendars/me/events-10000001/series.ics',
       ),
     );
 
@@ -602,15 +602,15 @@ END:VCALENDAR''';
       dio: _dioWith(adapter),
     );
     final event = CalendarEvent(
-      id: 'acc-yandex:events-10922764:uid',
+      id: 'acc-yandex:events-10000001:uid',
       calendarId: mainCal.id,
       title: 'Конфликт',
       startUtc: DateTime.utc(2026, 8, 28, 12),
       endUtc: DateTime.utc(2026, 8, 28, 13),
       source: const EventSource(
         accountId: 'acc-yandex',
-        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
-        providerEventId: '/calendars/me/events-10922764/resource.ics',
+        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
+        providerEventId: '/calendars/me/events-10000001/resource.ics',
         etag: '1787918567000',
       ),
     );
@@ -736,8 +736,8 @@ END:VCALENDAR''';
   });
 
   test('REPORT read-only выбирает новейший ресурс legacy-семьи', () async {
-    const uid = 'ea5c1418-3a71-4bd9-9728-c3a9ca1ce34e';
-    const prefix = 'acc-yandex:events-10922764:';
+    const uid = '00000000-0000-4000-8000-000000000001';
+    const prefix = 'acc-yandex:events-10000001:';
     String ics(String eventUid, String title, int hour, int minute, int seq) =>
         '''BEGIN:VCALENDAR\r
 BEGIN:VEVENT\r
@@ -806,8 +806,8 @@ ${response('/cal/oldest.ics', ics(uid, 'Самая старая 17:00', 17, 0, 1
   });
 
   test('Windows timestamp важнее legacy epoch SEQUENCE', () async {
-    const uid = 'ea5c1418-3a71-4bd9-9728-c3a9ca1ce34e';
-    const prefix = 'acc-yandex:events-10922764:';
+    const uid = '00000000-0000-4000-8000-000000000001';
+    const prefix = 'acc-yandex:events-10000001:';
     String ics(String eventUid, String stamp, int seq, String title) =>
         '''BEGIN:VCALENDAR\r
 BEGIN:VEVENT\r
@@ -853,8 +853,8 @@ ${response('/cal/windows.ics', ics(uid, '20260828T150000Z', 7, 'Новая 15:15
   });
 
   test('при равном timestamp raw UID важнее чужого epoch SEQUENCE', () async {
-    const uid = 'ea5c1418-3a71-4bd9-9728-c3a9ca1ce34e';
-    const prefix = 'acc-yandex:events-10922764:';
+    const uid = '00000000-0000-4000-8000-000000000001';
+    const prefix = 'acc-yandex:events-10000001:';
     String response(String href, String eventUid, int seq, String title) =>
         '''
 <d:response>

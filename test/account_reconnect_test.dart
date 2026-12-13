@@ -31,7 +31,7 @@ void main() {
     id: 'acc-o365',
     provider: ProviderType.graph,
     displayName: 'Office 365',
-    email: 'ikarpov@click2.money',
+    email: 'staff@corp.example',
     status: AccountStatus.needsReconnect,
     lastError: 'O365: invalid_grant — переподключи аккаунт',
   );
@@ -39,7 +39,7 @@ void main() {
     id: 'acc-hse',
     provider: ProviderType.ews,
     displayName: 'HSE Exchange',
-    email: 'iakarpov@hse.ru',
+    email: 'faculty@uni.example',
   );
 
   Future<void> pump(
@@ -79,7 +79,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(fake?.asked?.id, 'acc-o365');
-    expect(fake?.asked?.email, 'ikarpov@click2.money');
+    expect(fake?.asked?.email, 'staff@corp.example');
   });
 
   testWidgets('кнопка переподключения стоит прямо на ошибке', (tester) async {

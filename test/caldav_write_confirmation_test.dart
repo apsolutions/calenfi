@@ -52,6 +52,8 @@ String storedAt(int hour) =>
     'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:meeting\r\nSUMMARY:Meeting\r\nDTSTART:20261020T${hour}0000Z\r\nDTEND:20261020T${hour}3000Z\r\nEND:VEVENT\r\nEND:VCALENDAR';
 
 class _Server implements HttpClientAdapter {
+  String? initial;
+  String? match;
   String? stored;
   String? sent;
   int getStatus = 200;
@@ -67,6 +69,7 @@ class _Server implements HttpClientAdapter {
   ) async {
     methods.add(options.method);
     if (options.method == 'PUT') {
+      match = options.headers['If-Match'] as String?;
       sent = utf8.decode(
         await stream!.fold<List<int>>([], (a, b) => a..addAll(b)),
       );
@@ -81,7 +84,7 @@ class _Server implements HttpClientAdapter {
     if (!reachedRead.isCompleted) reachedRead.complete();
     await releaseRead?.future;
     return ResponseBody.fromString(
-      stored ?? sent ?? '',
+      sent == null ? initial ?? stored ?? '' : stored ?? sent!,
       getStatus,
       headers: {
         'etag': ['verified-version'],
@@ -112,6 +115,110 @@ class _Provider extends CalDavProvider {
 }
 
 void main() {
+  final invitation = storedAt(15).replaceFirst(
+    'END:VEVENT',
+    'ORGANIZER:mailto:host@example.test\r\n'
+        'ATTENDEE;PARTSTAT=ACCEPTED:mailto:guest@example.test\r\n'
+        'X-HOST-FIELD:preserve\r\nEND:VEVENT',
+  );
+  test(
+    'guest invitation only appends new attendees, verifies and never resends',
+    () async {
+      final server = _Server()..initial = invitation;
+      final provider = _Provider(server);
+      final saved = await provider.addGuests(account, eventAt(15), {
+        'new@example.test',
+        'NEW@example.test',
+        'guest@example.test',
+      });
+      expect(server.methods, ['GET', 'PUT', 'GET']);
+      expect(server.match, 'verified-version');
+      expect(saved.people.map((a) => a.email), contains('new@example.test'));
+      expect(
+        server.sent!.replaceFirst(
+          RegExp(r'ATTENDEE;ROLE=.*\r\n RSVP=.*\r\n'),
+          '',
+        ),
+        invitation,
+      );
+      await provider.addGuests(account, saved, {'new@example.test'});
+      expect(server.methods.last, 'GET');
+      expect(server.methods.where((m) => m == 'PUT'), hasLength(1));
+    },
+  );
+  test('no guest write for a stale or unrelated invitation', () async {
+    for (final raw in [
+      invitation.replaceFirst('UID:meeting', 'UID:other'),
+      invitation.replaceFirst('host@', 'someone@'),
+      invitation.replaceFirst('guest@', 'other@'),
+      invitation.replaceFirst('END:VEVENT', 'RRULE:FREQ=WEEKLY\r\nEND:VEVENT'),
+    ]) {
+      final server = _Server()..initial = raw;
+      await expectLater(
+        _Provider(server).addGuests(account, eventAt(15), {'new@example.test'}),
+        throwsA(isA<StateError>()),
+      );
+      expect(server.methods, ['GET']);
+    }
+  });
+  test(
+    'partial guest acceptance stores only confirmed attendees, no outbox retry',
+    () async {
+      final server = _Server()
+        ..initial = invitation
+        ..stored = invitation.replaceFirst(
+          'END:VEVENT',
+          'ATTENDEE:mailto:yes@example.test\r\nEND:VEVENT',
+        );
+      final db = AppDatabase(NativeDatabase.memory());
+      final accounts = AccountRepository(db);
+      final events = EventRepository(db);
+      final engine = SyncEngine(
+        registry: ProviderRegistry(overrideFactory: (_) => _Provider(server)),
+        accounts: accounts,
+        events: events,
+      );
+      addTearDown(() async {
+        engine.dispose();
+        await db.close();
+      });
+      await accounts.upsertAccount(account);
+      await accounts.upsertCalendars([calendar]);
+      await events.putLocalClean(eventAt(15));
+      final event = (await events.getById(eventAt(15).id))!;
+      final saved = await engine.addGuests(account, event, {
+        'yes@example.test',
+        'no@example.test',
+      });
+      final stored = await events.getById(saved.id);
+      expect(stored!.people.map((a) => a.email), contains('yes@example.test'));
+      expect(
+        stored.people.map((a) => a.email),
+        isNot(contains('no@example.test')),
+      );
+      expect(await events.pendingOutbox(), isEmpty);
+      expect(server.methods, ['GET', 'PUT', 'GET']);
+    },
+  );
+  test(
+    'a 204 without the new attendee does not confirm an ordinary edit',
+    () async {
+      final server = _Server()..stored = invitation;
+      final e = eventAt(15);
+      await expectLater(
+        _Provider(server).updateEvent(
+          account,
+          e.copyWith(
+            attendees: [
+              ...e.attendees,
+              const Attendee(email: 'new@example.test'),
+            ],
+          ),
+        ),
+        throwsA(isA<StateError>()),
+      );
+    },
+  );
   test(
     'organizer outside ATTENDEE survives read and subsequent update',
     () async {

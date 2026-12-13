@@ -9,6 +9,7 @@ import 'bootstrap.dart';
 import 'locale_provider.dart';
 import 'interface_scale.dart';
 import 'providers.dart';
+import 'sync_health.dart';
 import 'theme.dart';
 
 class CalenfiApp extends ConsumerWidget {
@@ -19,6 +20,7 @@ class CalenfiApp extends ConsumerWidget {
     ref.watch(agendaWidgetSyncProvider); // держим домашний виджет в синхроне
     ref.watch(notificationSyncProvider); // напоминания о начале встреч (FR-N)
     ref.watch(periodicSyncProvider); // регулярная автосинхронизация (FR-S2)
+    ref.watch(syncHealthLoopProvider);
     ref.watch(notesSyncLoopProvider); // личные заметки между устройствами
     final scale = supportsInterfaceScale ? ref.watch(interfaceScaleProvider) : 1.0;
     return MaterialApp(

@@ -60,6 +60,8 @@ class _RecordingPendingEdits extends PendingEditsNotifier {
   Future<void> stage(CalendarEvent updated, Duration delay,
       {String op = 'update',
       CalendarEvent? original,
+      Set<String>? busyCalendars,
+      bool busyFollowing = false,
       RecurrenceScope scope = RecurrenceScope.thisOnly}) async {
     staged.add(updated);
     stagedScopes.add(scope);

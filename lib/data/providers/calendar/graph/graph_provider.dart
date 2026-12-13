@@ -459,10 +459,14 @@ class GraphProvider implements CalendarProvider {
       'start': t(e.startUtc),
       'end': t(e.endUtc),
       'isAllDay': e.allDay,
+      'showAs': e.showAs.name,
+      if (e.title == 'Занят' && e.visibility == EventVisibility.private && e.reminders.isEmpty && e.attendees.isEmpty)
+        'isReminderOn': false,
+      if (e.visibility == EventVisibility.private) 'sensitivity': 'private',
       // Повторяющаяся серия (FR-E6): Graph не принимает RRULE-строку —
       // конвертируем в его patternedRecurrence (только у мастера).
       if (e.recurrenceRule != null && e.recurrenceId == null)
-        'recurrence': ?rruleToGraphRecurrence(e.recurrenceRule!, e.startUtc),
+        'recurrence': ?rruleToGraphRecurrence(e.recurrenceRule!, e.startUtc.toUtc()),
       'location': {'displayName': e.location ?? ''},
       'body': {'contentType': 'text', 'content': body ?? ''},
       // Организатор в Graph — отдельное поле, в участники его не отправляем.

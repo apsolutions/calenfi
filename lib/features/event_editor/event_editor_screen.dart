@@ -21,6 +21,10 @@ import '../calendar/calendar_state.dart';
 import '../calendar/pending_edits.dart';
 import '../calendar/recurrence_scope_dialog.dart';
 import 'conference_options.dart';
+import '../../domain/providers/yandex_caldav.dart';
+import 'guest_changes.dart';
+import 'busy_picker.dart';
+import '../../data/repositories/event_repository.dart';
 import 'recurrence_editor.dart';
 
 /// Открытие редактора события как **диалога** (не на весь экран).
@@ -97,6 +101,8 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   late DateTime _end;
   String? _calendarId;
   late ShowAs _showAs;
+  Set<String>? _busyCalendars;
+  bool _busyFollowing = false;
   late EventVisibility _visibility;
   ConferenceType? _conference;
   final _link = TextEditingController();
@@ -172,12 +178,16 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final calendarsValue = ref.watch(calendarsListProvider);
+    final guest = guestAccount(ref, widget.existing);
     final all = calendarsValue.value ?? const <Calendar>[];
     // Только видимые и доступные для записи календари: в скрытый или read-only
     // календарь событие создать нельзя (FR-A8).
     var cals = all.where((c) => c.visible && !c.readOnly).toList();
     if (cals.isEmpty) cals = all.where((c) => c.visible).toList();
     if (cals.isEmpty) cals = all;
+    if (guest != null) {
+      cals = all.where((c) => c.id == widget.existing!.calendarId).toList();
+    }
     // A StreamProvider is initially AsyncLoading. Do not erase an existing
     // calendar selection during that frame: when several calendars arrive,
     // falling back to the first one would silently move the edited event.
@@ -202,7 +212,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
             children: [
               Expanded(
                 child: Text(
-                  _isNew ? l10n.edNewEvent : l10n.edEditEvent,
+                  _isNew ? l10n.edNewEvent : guest != null ? l10n.guestChangeTitle : l10n.edEditEvent,
                   key: const ValueKey('event-editor-header-title'),
                   maxLines: 1,
                   softWrap: false,
@@ -229,6 +239,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             children: [
+              if (guest != null) Text(l10n.guestChangeHint),
               TextField(
                 controller: _title,
                 autofocus: _isNew,
@@ -264,10 +275,24 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
                 }),
               ),
               _dateTimeRow(l10n.edEnd, _end, (d) => setState(() => _end = d)),
+              if (guest == null) ...[
               _recurrenceRow(),
               const Divider(height: 24),
               _calendarPicker(cals),
               _showAsRow(),
+              ],
+              if (_showAs == ShowAs.busy && _calendarId != null &&
+                  widget.existing?.myResponse != ResponseStatus.declined &&
+                  widget.existing?.isCancelled != true)
+                BusyPicker(
+                  calendars: all, sourceId: _calendarId!, existing: widget.existing,
+                  selected: _busyCalendars, following: _busyFollowing,
+                  onChanged: (ids, following) => setState(() {
+                    _busyCalendars = ids;
+                    _busyFollowing = following;
+                  }),
+                ),
+              if (guest == null) ...[
               _visibilityRow(),
               _conferenceRow(opts),
               if (_pastingLink)
@@ -286,6 +311,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
                     if (_linkError) setState(() => _linkError = false);
                   },
                 ),
+              ],
               const Divider(height: 24),
               _inviteesSection(),
               const SizedBox(height: 8),
@@ -334,7 +360,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
                     style: const TextStyle(fontSize: 12),
                   ),
                   avatar: _responseAvatar(a.response),
-                  onDeleted: () => setState(() => _attendees.remove(a)),
+                  onDeleted: a.isOrganizer ? null : () => setState(() => _attendees.remove(a)),
                 ),
             ],
           ),
@@ -423,7 +449,8 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
 
   void _addInviteeEmail(String email, String? name) {
     if (email.isEmpty || !email.contains('@')) return;
-    if (_attendees.any((a) => a.email == email)) return;
+    email = email.trim();
+    if (_attendees.any((a) => a.email.trim().toLowerCase() == email.toLowerCase())) return;
     setState(() => _attendees.add(Attendee(email: email, displayName: name)));
     // Отметить частоту — в следующий раз этот контакт будет выше в подсказках.
     ref
@@ -786,6 +813,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       _conferenceAccountId = null;
     }
     _calendarId = calendarId;
+    _busyCalendars?.remove(calendarId);
   }
 
   Widget _dateTimeRow(
@@ -859,6 +887,21 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       orElse: () => cals.first,
     );
     final existing = widget.existing;
+    Account? guest;
+    if (existing != null && needsRole(existing)) {
+      final owner = await resolveEditorAccount(ref, existing);
+      if (!mounted || owner == null) return;
+      if (yandexGuestOrganizer(owner, existing) != null) guest = owner;
+    }
+    final typed = _inviteeCtl?.text.trim() ?? '';
+    if (typed.isNotEmpty && (guest != null || typed.contains('@'))) {
+      if (!isGuestMailbox(typed)) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(L10n.of(context).guestInvalid)));
+        return;
+      }
+      _addInviteeEmail(typed, null);
+      _inviteeCtl?.clear();
+    }
 
     Conference? conf = existing?.conference;
     if (_pastingLink) {
@@ -877,20 +920,31 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     }
 
     // Переговорка (если задана) — ресурс-участник, добавляем к людям.
-    final attendees = List.of(_attendees);
+    final attendees = [
+      ..._attendees,
+      if (existing != null) ...existing.attendees.where((a) => a.isResource),
+    ];
     final oldConf = existing?.conference;
     final description = oldConf?.joinUrl == conf?.joinUrl
         ? existing?.description
         : withoutConferenceLine(existing?.description, oldConf);
 
+    // DATE values use a floating calendar day. Converting local midnight
+    // to UTC first can turn a Thursday in Moscow into Wednesday.
+    final datesChanged = existing == null || !existing.allDay ||
+        !existing.startUtc.isAtSameMomentAs(_start) || !existing.endUtc.isAtSameMomentAs(_end);
+    final dateOnly = _allDay && datesChanged;
+    final start = dateOnly ? DateTime.utc(_start.year, _start.month, _start.day) : _start.toUtc();
+    var end = dateOnly ? DateTime.utc(_end.year, _end.month, _end.day) : _end.toUtc();
+    if (dateOnly && !end.isAfter(start)) end = start.add(const Duration(days: 1));
     final event = CalendarEvent(
       id: existing?.id ?? '',
       calendarId: cal.id,
       title: _title.text.trim().isEmpty
           ? L10n.of(context).edUntitled
           : _title.text.trim(),
-      startUtc: _start.toUtc(),
-      endUtc: _end.toUtc(),
+      startUtc: start,
+      endUtc: end,
       timeZoneId: existing?.timeZoneId ?? 'Europe/Moscow',
       allDay: _allDay,
       location: _location.text.trim().isEmpty ? null : _location.text.trim(),
@@ -917,7 +971,6 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     // облако уходит по таймеру (commitDelay) или по кнопке «В облако» сверху;
     // «Отменить» вернёт исходное (для нового — удалит).
     final delay = ref.read(commitDelayProvider);
-    final pending = ref.read(pendingEditsProvider.notifier);
     // Заметку пишем под ключами уже изменённой встречи (новые название и
     // время); прежние ключи заметки сохраняются, так что она не теряется.
     Future<void> saveNote(CalendarEvent saved) async {
@@ -930,9 +983,49 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
           _notes.text);
     }
 
+    Future<void> saveBlocks(CalendarEvent source) async {
+      if (_busyCalendars == null) return;
+      final repo = ref.read(eventRepositoryProvider);
+      final sync = ref.read(syncEngineProvider);
+      await repo.setBusyCalendars(source, _busyCalendars!, following: _busyFollowing);
+      await sync.flushBusyBlocks();
+    }
+
+    if (existing != null && guest != null) {
+      final changes = GuestChanges(existing, event);
+      if (!changes.added.every(isGuestMailbox)) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(L10n.of(context).guestInvalid)));
+        return;
+      }
+      final handled = await reviewGuestChanges(context, guest, changes,
+          allowInvites: !cal.readOnly && cal.id == existing.calendarId);
+      if (!handled || !mounted) return;
+      await saveBlocks(existing);
+      if (!mounted) return;
+      await saveNote(existing);
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+
+    if (existing != null && _busyCalendars != null &&
+        !GuestChanges(existing, event).changed &&
+        existing.calendarId == event.calendarId &&
+        existing.recurrenceRule == event.recurrenceRule &&
+        existing.showAs == event.showAs &&
+        existing.visibility == event.visibility &&
+        existing.conference == event.conference &&
+        !ref.read(pendingEditsProvider).containsKey(existing.id)) {
+      // Changing only my availability must not rewrite a shared meeting.
+      await saveBlocks(existing);
+      if (!mounted) return;
+      await saveNote(existing);
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+    final pending = ref.read(pendingEditsProvider.notifier);
     if (_isNew) {
       final created = event.withId(const Uuid().v4());
-      await pending.stage(created, delay, op: 'create');
+      await pending.stage(created, delay, op: 'create', busyCalendars: _busyCalendars);
       await saveNote(created);
     } else {
       // Повторяющееся событие: правка вхождения и правка серии — разные
@@ -954,6 +1047,8 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
         event,
         delay,
         op: 'update',
+        busyCalendars: _busyCalendars,
+        busyFollowing: _busyFollowing,
         original: existing,
         scope: scope,
       );

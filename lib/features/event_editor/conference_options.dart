@@ -54,7 +54,7 @@ List<ConferenceOption> conferenceOptions(
 ///
 /// Matching by account id (not by e-mail domain or display name) keeps the
 /// option scoped to the exact calendar account. This is important for Yandex
-/// 360 organisation addresses such as `ki@apsolutions.ru`.
+/// 360 organisation addresses such as `owner@company.example`.
 Account? yandexTelemostAccountForCalendar({
   required String? calendarId,
   required List<Calendar> calendars,

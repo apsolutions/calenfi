@@ -26,18 +26,24 @@ class BuildCredentials {
 
   static const _defined = <String, String>{
     'GOOGLE_OAUTH_CLIENT_ID': String.fromEnvironment('GOOGLE_OAUTH_CLIENT_ID'),
-    'GOOGLE_OAUTH_CLIENT_SECRET':
-        String.fromEnvironment('GOOGLE_OAUTH_CLIENT_SECRET'),
+    'GOOGLE_OAUTH_CLIENT_SECRET': String.fromEnvironment(
+      'GOOGLE_OAUTH_CLIENT_SECRET',
+    ),
     'GRAPH_CLIENT_ID': String.fromEnvironment('GRAPH_CLIENT_ID'),
     'GRAPH_TENANT': String.fromEnvironment('GRAPH_TENANT'),
     'YANDEX_OAUTH_CLIENT_ID': String.fromEnvironment('YANDEX_OAUTH_CLIENT_ID'),
-    'YANDEX_OAUTH_CLIENT_SECRET':
-        String.fromEnvironment('YANDEX_OAUTH_CLIENT_SECRET'),
+    'YANDEX_OAUTH_CLIENT_SECRET': String.fromEnvironment(
+      'YANDEX_OAUTH_CLIENT_SECRET',
+    ),
   };
 
   /// Непустые значения, заданные при сборке.
-  static Map<String, String> get values => {
-        for (final e in _defined.entries)
-          if (e.value.isNotEmpty) e.key: e.value,
-      };
+  // In public builds even an accidental client --dart-define is unused.
+  static const _public = bool.fromEnvironment('CALENFI_PUBLIC_BUILD');
+  static Map<String, String> get values => _public
+      ? const {}
+      : {
+          for (final e in _defined.entries)
+            if (e.value.isNotEmpty) e.key: e.value,
+        };
 }

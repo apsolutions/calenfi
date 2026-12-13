@@ -64,9 +64,9 @@ class _FamilyAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-const _uid = 'ea5c1418-3a71-4bd9-9728-c3a9ca1ce34e';
-const _prefix = 'acc-yandex:events-10922764:';
-const _calendarHref = '/calendars/me%40example.org/events-10922764/';
+const _uid = '00000000-0000-4000-8000-000000000001';
+const _prefix = 'acc-yandex:events-10000001:';
+const _calendarHref = '/calendars/me%40example.org/events-10000001/';
 
 String _resource(String href, String uid, String etag) =>
     '''

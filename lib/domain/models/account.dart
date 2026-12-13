@@ -78,6 +78,7 @@ class Account {
   final String? lastError;
 
   bool get isHealthy => status == AccountStatus.ok;
+  bool get incomingHealthy => isHealthy || status == AccountStatus.pushError;
 
   Account copyWith({
     String? displayName,

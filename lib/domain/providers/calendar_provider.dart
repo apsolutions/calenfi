@@ -114,3 +114,13 @@ abstract interface class InviteResponseVerifier {
     ResponseStatus response,
   );
 }
+
+/// A one-shot addition to someone else's invitation, not a full event edit.
+/// Returns the actual stored event, including any partially accepted additions.
+abstract interface class GuestInvitationWriter {
+  Future<CalendarEvent> addGuests(
+    Account account,
+    CalendarEvent event,
+    Set<String> emails,
+  );
+}

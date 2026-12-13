@@ -3,6 +3,9 @@
 // участникам изменения не на то, что он правил.
 
 import 'package:calenfi/data/repositories/event_repository.dart';
+import 'package:calenfi/app/providers.dart';
+import 'package:calenfi/domain/models/account.dart';
+import 'package:calenfi/domain/models/attendee.dart';
 import 'package:calenfi/domain/models/calendar_event.dart';
 import 'package:calenfi/domain/models/enums.dart';
 import 'package:calenfi/domain/models/merged_event.dart';
@@ -37,6 +40,8 @@ class _RecordingPendingEdits extends PendingEditsNotifier {
   Future<void> stage(CalendarEvent updated, Duration delay,
       {String op = 'update',
       CalendarEvent? original,
+      Set<String>? busyCalendars,
+      bool busyFollowing = false,
       RecurrenceScope scope = RecurrenceScope.thisOnly}) async {
     staged.add(updated);
     scopes.add(scope);
@@ -68,6 +73,9 @@ void main() {
   Widget harness(_RecordingPendingEdits pending, MergedEvent event) =>
       ProviderScope(
         overrides: [
+          accountsStreamProvider.overrideWith((_) => Stream.value(const [
+            Account(id:'a1',email:'guest@example.org',displayName:'Guest',provider:ProviderType.caldav)
+          ])),
           moveModeProvider.overrideWith((ref) => true),
           commitDelayProvider.overrideWith((ref) => const Duration(minutes: 2)),
           pendingEditsProvider.overrideWith((ref) => pending),
@@ -134,6 +142,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(pending.staged, isEmpty);
+  });
+
+  testWidgets('a Yandex attendee proposes a move without changing the series', (tester) async {
+    final pending = _RecordingPendingEdits();
+    final guest = merged(recurring:true).primary.copyWith(
+      myResponse:ResponseStatus.accepted,
+      attendees:const [Attendee(email:'host@example.org',isOrganizer:true)],
+    );
+    await tester.pumpWidget(harness(pending,MergedEvent(groupId:'g1',primary:guest,sources:[guest])));
+    await tester.pump();
+    await dragBody(tester);
+    final l = await L10n.delegate.load(const Locale('ru'));
+    expect(find.text(l.guestCompose),findsOneWidget);
+    expect(find.text(l.detRecurringWhatEdit),findsNothing);
+    expect(pending.staged,isEmpty);
+    await tester.tap(find.text(l.detCancel));
+    await tester.pumpAndSettle();
+    expect(pending.staged,isEmpty);
   });
 
   testWidgets('обычное событие переносится без лишнего вопроса',

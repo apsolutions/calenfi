@@ -747,6 +747,28 @@ void main() {
       throwsStateError,
     );
   });
+  test('missing exhausted Yandex reply: pull succeeds, no repeated GET or write', () async {
+    final server = _Server()..getStatus = 404;
+    await _withSync(server, (events, sync, provider) async {
+      await events.saveAndEnqueue(
+        _event().copyWith(myResponse: ResponseStatus.accepted),
+        'rsvp', {'resp': ResponseStatus.accepted.index},
+      );
+      final item = (await events.pendingOutbox()).single;
+      await events.bumpRetry(item.id, 5);
+      final first = await sync.syncAccount(yandex);
+      expect(first.ok, isFalse);
+      expect(first.incomingOk, isTrue);
+      expect(await events.recentMissingResource(item.id), 404);
+      await events.resetOutboxRetries();
+      final next = await sync.syncAccount(yandex);
+      expect(next.incomingOk, isTrue);
+      expect(next.ok, isFalse);
+      expect((await events.pendingOutbox()).single.retryCount, 5);
+      expect(server.requests.where((r) => r.options.method == 'GET'), hasLength(1));
+      expect(server.requests.where((r) => r.options.method == 'PUT'), isEmpty);
+    }, account: yandex);
+  });
   for (final saved in [true, false]) {
     test(
       'exhausted reply recovery is read-only, server matches=$saved',
@@ -839,10 +861,10 @@ void main() {
         ResponseStatus.accepted,
       );
       expect(server.lastPut.body, contains('SCHEDULE-FORCE-SEND=REPLY'));
-      expect(
-        parseIcs(server.lastPut.body).single.attendees.last.email,
-        'alarm@example.org',
-      );
+      // Keep the alarm intact, but its mail recipient isn't a meeting guest.
+      expect(server.lastPut.body, contains('ATTENDEE:mailto:alarm@example.org'));
+      expect(parseIcs(server.lastPut.body).single.attendees.map((a) => a.email),
+          isNot(contains('alarm@example.org')));
       await provider.respondToInvite(
         _account,
         _event(),

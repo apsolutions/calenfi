@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.33] - 2026-12-14
+
+### Added
+- Local sync health checks on startup, resume, queue changes, every five minutes while running and during Android background refresh. See the affected calendar account, pending action, age and HTTP status in the calendar banner. Android alerts omit meeting details.
+- Select additional calendars for private busy blocks, including future occurrences of a series.
+- Offer guest invitations where supported, or prepare a change request for the organizer when direct editing is unavailable.
+
+### Fixed
+- Count completed calendar downloads as fresh even if an outgoing change still needs attention. Back off read-only checks for exhausted invitation replies that return HTTP 404 or 410.
+- Verify Yandex invitation replies and calendar writes against the server. Keep local changes until confirmed.
+- Keep event details accessible above the desktop footer. Preserve meeting attachments and protect recurring edits.
+- Public packages ignore build-time OAuth client settings. Public users supply their own client details.
+
 ## [0.3.31] - 2026-12-01
 
 ### Added
@@ -739,7 +752,8 @@ First public release.
   (libsecret / Keychain / DPAPI), with an encrypted-at-rest file fallback and
   `flutter_secure_storage` on mobile.
 
-[Unreleased]: https://github.com/apsolutions/calenfi/compare/v0.3.31...HEAD
+[Unreleased]: https://github.com/apsolutions/calenfi/compare/v0.3.33...HEAD
+[0.3.33]: https://github.com/apsolutions/calenfi/compare/v0.3.31...v0.3.33
 [0.3.31]: https://github.com/apsolutions/calenfi/compare/v0.3.30...v0.3.31
 [0.3.4]: https://github.com/apsolutions/calenfi/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/apsolutions/calenfi/compare/v0.3.2...v0.3.3

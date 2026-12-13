@@ -91,7 +91,7 @@ class SyncUsageRepository {
     }
     final fresh = automatic.every((a) {
       final run = latest[a.id];
-      return a.isHealthy &&
+      return a.incomingHealthy &&
           run != null &&
           !run.finished.isAfter(now) &&
           !run.started.isAfter(now) &&

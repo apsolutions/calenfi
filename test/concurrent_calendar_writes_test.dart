@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:calenfi/data/local/db/database.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 void main() {
   test('a busy error from the action never replays the action', () async {

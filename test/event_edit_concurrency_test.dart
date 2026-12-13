@@ -261,7 +261,7 @@ void main() {
             expect((await sync.syncAccount(account)).ok, isFalse);
             expect(
               (await accounts.allAccounts()).single.status,
-              AccountStatus.syncError,
+              AccountStatus.pushError,
             );
             expect(await events.pendingOutbox(), hasLength(1));
             expect((await events.getById(initial.id))!.myResponse, response);
@@ -359,7 +359,7 @@ void main() {
           expect((await sync.syncAccount(account)).ok, isFalse);
           expect(
             (await accounts.allAccounts()).single.status,
-            AccountStatus.syncError,
+            AccountStatus.pushError,
           );
           expect((await events.getById(initial.id))!.deletedRemotely, isTrue);
           expect(await events.pendingOutbox(), hasLength(1));
@@ -537,9 +537,10 @@ void main() {
           await edit(initial.copyWith(title: 'Unsaved'));
           final result = await sync.syncAccount(account);
           expect(result.ok, isFalse);
+          expect(result.incomingOk, isTrue);
           expect(
             (await accounts.allAccounts()).single.status,
-            AccountStatus.syncError,
+            AccountStatus.pushError,
           );
           expect((await events.getById(initial.id))!.title, 'Unsaved');
           expect((await events.pendingOutbox()).single.retryCount, 1);

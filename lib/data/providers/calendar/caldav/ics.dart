@@ -11,6 +11,8 @@ class VEvent {
     this.location,
     this.description,
     this.status,
+    this.transparent = false,
+    this.isPrivate = false,
     this.rrule,
     this.recurrenceIdUtc,
     this.exdatesUtc = const [],
@@ -34,6 +36,8 @@ class VEvent {
   final String? location;
   final String? description;
   final String? status; // CONFIRMED | TENTATIVE | CANCELLED
+  final bool transparent;
+  final bool isPrivate;
   final String? rrule;
 
   /// Исходное время экземпляра серии из `RECURRENCE-ID`.
@@ -96,9 +100,11 @@ List<VEvent> parseIcs(String ics) {
   final attendees = <IcsAttendee>[];
   final attachments = <IcsAttachment>[];
   final exdates = <DateTime>[];
+  var nested = 0;
   for (final line in lines) {
     if (line == 'BEGIN:VEVENT') {
       cur = {};
+      nested = 0;
       attendees.clear();
       attachments.clear();
       exdates.clear();
@@ -114,6 +120,12 @@ List<VEvent> parseIcs(String ics) {
       }
       cur = null;
     } else if (cur != null) {
+      // VALARM can have its own ATTENDEE, SUMMARY and DESCRIPTION.
+      if (line.startsWith('BEGIN:')) nested++;
+      if (nested > 0) {
+        if (line.startsWith('END:')) nested--;
+        continue;
+      }
       final prop = IcsProperty.parse(line);
       if (prop == null) continue;
       if (prop.name == 'ATTENDEE') {
@@ -191,6 +203,8 @@ VEvent? _build(
     location: _unescape(p['LOCATION']?.value),
     description: _unescape(p['DESCRIPTION']?.value),
     status: p['STATUS']?.value,
+    transparent: p['TRANSP']?.value.toUpperCase() == 'TRANSPARENT',
+    isPrivate: p['CLASS']?.value.toUpperCase() == 'PRIVATE',
     rrule: p['RRULE']?.value,
     recurrenceIdUtc: _tryParseDate(p['RECURRENCE-ID']),
     exdatesUtc: exdates,

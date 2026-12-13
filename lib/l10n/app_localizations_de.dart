@@ -9,6 +9,63 @@ class L10nDe extends L10n {
   L10nDe([String locale = 'de']) : super(locale);
 
   @override
+  String get edBusyCalendars => 'Belegt-Kalender';
+
+  @override
+  String get edBusyInfo =>
+      'Zusätzliche Blöcke ohne Details oder Gäste. Outlook verwendet nur den Hauptkalender für die Verfügbarkeit. Verknüpfungen bleiben auf diesem Gerät.';
+
+  @override
+  String get edPrimary => 'Hauptkalender';
+
+  @override
+  String get edBusyFollowing => 'Diesen und folgende Termine blockieren';
+
+  @override
+  String get edBusyLoadError => 'Kalender konnten nicht geladen werden';
+
+  @override
+  String get guestChangeTitle => 'Änderungen vorschlagen';
+
+  @override
+  String get guestChangeHint =>
+      'Sie sind Gast. Schlagen Sie Änderungen dem Organisator vor. Weitere Gäste einzuladen erfordert eine eigene Berechtigung.';
+
+  @override
+  String get guestRequestIntro => 'Bitte ändern Sie diesen Termin wie folgt:';
+
+  @override
+  String get guestAdd => 'Einladen';
+
+  @override
+  String get guestAddOnly => 'Nur neue Gäste in Yandex hinzufügen';
+
+  @override
+  String get guestCompose => 'E-Mail an Organisator entwerfen';
+
+  @override
+  String get guestCopy => 'Anfrage kopieren';
+
+  @override
+  String get guestUnconfirmed =>
+      'Yandex hat diese Adressen nicht bestätigt. Bitte prüfen Sie den Termin vor der Anfrage. Kein automatischer Neuversuch.';
+
+  @override
+  String get guestListed =>
+      'In Yandex aufgeführt (E-Mail-Zustellung nicht bestätigt)';
+
+  @override
+  String get guestMailFailed =>
+      'E-Mail-App nicht verfügbar. Kopieren Sie die Anfrage.';
+
+  @override
+  String get guestWeb => 'Yandex Kalender öffnen';
+
+  @override
+  String get guestInvalid =>
+      'Geben Sie eine E-Mail-Adresse ein oder wählen Sie einen Kontakt.';
+
+  @override
   String get setInterfaceScale => 'Oberflächenskalierung';
 
   @override
@@ -840,6 +897,29 @@ class L10nDe extends L10n {
 
   @override
   String get uiRetry => 'Wiederholen';
+
+  @override
+  String get healthUnsent => 'Nicht gesendet';
+
+  @override
+  String get healthReply => 'Antwort auf Einladung';
+
+  @override
+  String get healthStale => 'Keine aktuellen Daten';
+
+  @override
+  String get healthAttempts => 'Versuche';
+
+  @override
+  String get healthMissing =>
+      'Termin auf dem Server nicht gefunden. Prüfe die Einladung im Webkalender.';
+
+  @override
+  String get healthCheck => 'Synchronisierung prüfen';
+
+  @override
+  String get healthNotification =>
+      'Bitte prüfe die Synchronisierung. Details in der App.';
 
   @override
   String get setDiagnostics => 'Diagnose';

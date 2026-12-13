@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -19,9 +20,11 @@ import '../services/diag_log.dart';
 
 /// Результат синхронизации одного аккаунта.
 class AccountSyncReport {
-  AccountSyncReport(this.accountId, {this.error});
+  AccountSyncReport(this.accountId, {this.error, this.outgoingOnly = false});
   final String accountId;
   final Object? error;
+  final bool outgoingOnly;
+  bool get incomingOk => ok || outgoingOnly;
   bool get ok => error == null;
 }
 
@@ -135,11 +138,81 @@ class SyncEngine {
     }
   }
 
+  /// Dispatch only newly queued blocks. Never wait for another account
+  /// while holding a provider lock, or spin on an earlier failed operation.
+  Future<void> flushBusyBlocks({int after = 0}) async {
+    final targets = <String>{};
+    for (final item in await events.pendingOutbox()) {
+      if (item.id <= after || item.retryCount != 0 ||
+          !item.payloadJson.contains('"busyBlock":true')) {
+        continue;
+      }
+      if (jsonDecode(item.payloadJson)['busyBlock'] != true) continue;
+      final e = await events.getByReference(item.eventId);
+      if (e != null) targets.add(e.source.accountId);
+    }
+    if (targets.isEmpty) return;
+    for (final account in await accounts.allAccounts()) {
+      if (!targets.contains(account.id)) continue;
+      if (_accountInFlight.containsKey(account.id)) _rerunRequested.add(account.id);
+      unawaited(syncAccount(account));
+    }
+  }
+
   /// Проходы синхронизации, идущие прямо сейчас, по одному на аккаунт. Пока
   /// проход не закончился по-настоящему, новый для того же аккаунта не
   /// запускается: ручной refresh и минутный тик присоединяются к идущему.
   final Map<String, Future<AccountSyncReport>> _accountInFlight = {};
   final Set<String> _rerunRequested = {};
+
+  // An explicit guest invitation may notify real people. Serialize it with
+  // sync, but never put a refused or ambiguous invitation on automatic retry.
+  final _inviting = <String, Completer<void>>{};
+
+  Future<CalendarEvent> addGuests(
+    Account account,
+    CalendarEvent event,
+    Set<String> emails,
+  ) async {
+    final id = account.id;
+    while (_accountInFlight.containsKey(id)) {
+      await _accountInFlight[id];
+    }
+    if (_inviting.containsKey(id)) throw StateError('Invitation in progress');
+    final done = _inviting[id] = Completer<void>();
+    var acquired = false;
+    try {
+      await acquireAccount?.call(id);
+      acquired = true;
+      final current = await events.getById(event.id);
+      if (current == null || current.isCancelled ||
+          current.source.accountId != id ||
+          current.calendarId != event.calendarId ||
+          current.source.providerEventId != event.source.providerEventId ||
+          (await events.watchWriteState(event.id).first)?.dirty != false) {
+        throw StateError('Invitation is no longer available for editing');
+      }
+      final calendars = await accounts.calendarsOf(id);
+      if (!calendars.any((c) => c.id == event.calendarId && !c.readOnly)) {
+        throw UnsupportedError('Calendar is not writable');
+      }
+      final provider = registry.forAccount(account);
+      if (provider is! GuestInvitationWriter) {
+        throw UnsupportedError('Guest invitations unavailable');
+      }
+      final saved = await (provider as GuestInvitationWriter)
+          .addGuests(account, event, emails);
+      await events.applyGuestList(current, saved);
+      return saved;
+    } finally {
+      try {
+        if (acquired) await releaseAccount?.call(id);
+      } finally {
+        _inviting.remove(id);
+        done.complete();
+      }
+    }
+  }
 
   /// Сколько вызывающий ждёт проход. Дольше — получает отчёт «ещё идёт», а
   /// проход продолжается в фоне (иначе один медленный аккаунт держал бы
@@ -175,8 +248,11 @@ class SyncEngine {
   /// Завершается, когда не осталось ни одного идущего прохода. Нужна фоновой
   /// задаче: движок без интерфейса нельзя гасить, пока синк не дописал базу.
   Future<void> whenIdle() async {
-    while (_accountInFlight.isNotEmpty) {
-      await Future.wait(_accountInFlight.values.toList());
+    while (_accountInFlight.isNotEmpty || _inviting.isNotEmpty) {
+      await Future.wait([
+        ..._accountInFlight.values,
+        for (final invite in _inviting.values) invite.future,
+      ]);
     }
   }
 
@@ -184,12 +260,14 @@ class SyncEngine {
     _setActive(1);
     var acquired = false;
     try {
+      final invitation = _inviting[acc.id];
+      if (invitation != null) await invitation.future;
       await acquireAccount?.call(acc.id);
       acquired = true;
       if (automatic && acquireAccount != null) {
         // The other engine may have serviced this deadline while we waited.
         final current = (await accounts.allAccounts()).where((a) => a.id == acc.id).firstOrNull;
-        if (!_rerunRequested.contains(acc.id) && current?.isHealthy == true &&
+        if (!_rerunRequested.contains(acc.id) && current?.incomingHealthy == true &&
             current!.lastSyncUtc != null &&
             (acc.lastSyncUtc == null || current.lastSyncUtc!.isAfter(acc.lastSyncUtc!))) {
           return AccountSyncReport(acc.id);
@@ -218,7 +296,7 @@ class SyncEngine {
             acc.id,
             passStarted,
             DateTime.now().toUtc(),
-            report.ok,
+            report.incomingOk,
           );
         } catch (e) {
           DiagLog.instance.add(
@@ -289,8 +367,8 @@ class SyncEngine {
 
         // 2) push сначала — чтобы не перетереть локальные правки приходящим pull.
         // Возвращает текст ошибки, если правка не доехала (не поддержано/лимит),
-        // — тогда pull всё равно делаем, но статус ставим error, а не ok, чтобы
-        // пользователь видел: изменение НЕ сохранилось (не молчим).
+        // — тогда pull всё равно делаем и сохраняем два разных результата.
+        final lastQueued = (await events.pendingOutbox()).lastOrNull?.id ?? 0;
         final pushError = await _processOutbox(acc, provider);
 
         // Перечитываем очередь ПОСЛЕ push: успешные задания уже удалены,
@@ -307,22 +385,18 @@ class SyncEngine {
 
         // 4) подчистить «призраков» — UUID-копии, не удалённые после создания,
         // у которых уже есть серверный двойник (иначе дубль в UI).
+        await flushBusyBlocks(after: lastQueued);
         await events.cleanupGhostDuplicates();
         await events.cleanupOrphanSeriesMasters();
 
+        await accounts.recordSyncSuccess(acc.id, DateTime.now().toUtc(), pushError: pushError);
         if (pushError != null) {
           DiagLog.instance.add(
             'sync',
             '${acc.id}: правка не отправлена: $pushError',
           );
-          await accounts.recordSyncFailure(
-            acc.id,
-            AccountStatus.syncError,
-            pushError,
-          );
-          return AccountSyncReport(acc.id, error: pushError);
+          return AccountSyncReport(acc.id, error: pushError, outgoingOnly: true);
         }
-        await accounts.recordSyncSuccess(acc.id, DateTime.now().toUtc());
         DiagLog.instance.add(
           'sync',
           '${acc.id}: готово за '
@@ -461,7 +535,7 @@ class SyncEngine {
   }
 
   /// Лимит автоматических попыток. Ошибка видна уже после первой неудачи.
-  static const _maxOutboxRetries = 5;
+  static const _maxOutboxRetries = EventRepository.retryLimit;
 
   /// Проталкивает Outbox своего аккаунта. Возвращает текст ошибки, если хотя бы
   /// одна правка не доехала, иначе null. Неуспех показываем сразу, не ожидая
@@ -498,6 +572,12 @@ class SyncEngine {
           // Read-only recovery: a previous PUT may have succeeded even though
           // its confirmation was lost. Never resend an exhausted operation.
           if (item.op == 'rsvp' && provider is InviteResponseVerifier) {
+            final missing = await events.recentMissingResource(item.id);
+            if (missing != null) {
+              failure ??= 'Ответ не подтверждён: HTTP $missing';
+              blocked.add(effectiveEventId);
+              continue;
+            }
             final sent = events.eventForOperation(item, current!);
             final responseIndex = int.tryParse(
               _readInt(item.payloadJson, 'resp') ?? '',
@@ -515,6 +595,8 @@ class SyncEngine {
                 await events.removeOutbox(item.id);
                 continue;
               } catch (e) {
+                await events.recordWriteFailure(item.id, item.retryCount,
+                    e is DioException ? e.response?.statusCode : null);
                 failure ??= 'Изменение не отправлено: ${_describe(e)}';
               }
             }
@@ -647,14 +729,13 @@ class SyncEngine {
         }
         blocked.add(effectiveEventId);
         final attempts = item.retryCount + 1;
-        await events.bumpRetry(item.id, attempts);
         // Постоянные ошибки (не поддерживается провайдером) ретраить бессмысленно
         // — сразу «сжигаем» попытки. Временные ошибки оставляем для retry,
         // сохраняя видимый статус ошибки.
         final permanent = e is UnsupportedError || e is UnimplementedError;
-        if (permanent) {
-          await events.bumpRetry(item.id, _maxOutboxRetries);
-        }
+        await events.recordWriteFailure(item.id,
+            permanent ? _maxOutboxRetries : attempts,
+            e is DioException ? e.response?.statusCode : null);
       }
     }
     return failure;

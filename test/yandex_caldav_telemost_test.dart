@@ -83,7 +83,7 @@ const _yandex = Account(
   id: 'acc-yandex',
   provider: ProviderType.caldav,
   displayName: 'Yandex 360',
-  email: 'ki@apsolutions.ru',
+  email: 'owner@company.example',
   config: AccountConfig(caldavHost: 'caldav.yandex.ru', caldavPort: 8443),
 );
 
@@ -131,7 +131,7 @@ CalendarEvent _event({
 Dio _dio(_RecordingAdapter adapter) => Dio()..httpClientAdapter = adapter;
 
 void main() {
-  test('ki@apsolutions.ru gets account-scoped native Telemost option', () {
+  test('owner@company.example gets account-scoped native Telemost option', () {
     expect(isYandexCalDavAccount(_yandex), isTrue);
     expect(
       isYandexCalDavAccount(
@@ -164,7 +164,7 @@ void main() {
       accounts: const [_yandex, _otherCalDav],
     );
     expect(selected?.id, _yandex.id);
-    expect(selected?.email, 'ki@apsolutions.ru');
+    expect(selected?.email, 'owner@company.example');
 
     expect(
       yandexTelemostAccountForCalendar(
@@ -322,7 +322,7 @@ void main() {
         password: 'app-password',
         dio: _dio(adapter),
       );
-      const url = 'https://telemost.yandex.ru/j/78566269088286';
+      const url = 'https://telemost.yandex.ru/j/10000000000001';
 
       await provider.updateEvent(
         _yandex,
@@ -332,7 +332,7 @@ void main() {
           conference: const Conference(
             type: ConferenceType.telemost,
             joinUrl: url,
-            meetingId: '78566269088286',
+            meetingId: '10000000000001',
             accountId: 'acc-yandex',
           ),
         ),
@@ -414,7 +414,7 @@ void main() {
   });
 
   test('X-TELEMOST-CONFERENCE is parsed into a ready conference', () {
-    const url = 'https://telemost.yandex.ru/j/78566269088286';
+    const url = 'https://telemost.yandex.ru/j/10000000000001';
     final parsed = parseIcs('''BEGIN:VCALENDAR\r
 BEGIN:VEVENT\r
 UID:remote-uid\r
@@ -431,7 +431,7 @@ END:VCALENDAR\r
     expect(parsed.telemostConferenceUrl, url);
     expect(event.conference?.type, ConferenceType.telemost);
     expect(event.conference?.joinUrl, url);
-    expect(event.conference?.meetingId, '78566269088286');
+    expect(event.conference?.meetingId, '10000000000001');
     expect(event.conference?.accountId, _yandex.id);
   });
 }

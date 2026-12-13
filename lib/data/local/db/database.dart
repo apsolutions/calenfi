@@ -179,6 +179,22 @@ class AppDatabase extends _$AppDatabase {
         beforeOpen: (_) async {
           await customStatement(kEventNotesDdl);
           await customStatement(kMeetingNotesDdl);
+          await customStatement('CREATE TABLE IF NOT EXISTS outbox_health ('
+              'item_id INTEGER PRIMARY KEY, http_status INTEGER, checked_ms INTEGER NOT NULL)');
+          await customStatement('CREATE TRIGGER IF NOT EXISTS clear_outbox_health '
+              'AFTER DELETE ON outbox BEGIN DELETE FROM outbox_health WHERE item_id = OLD.id; END');
+          await customStatement('CREATE TABLE IF NOT EXISTS sync_health_alert ('
+              'id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, sent_ms INTEGER NOT NULL)');
+          await customStatement('CREATE TABLE IF NOT EXISTS busy_links ('
+              'source_id TEXT NOT NULL, target_id TEXT NOT NULL, '
+              'block_id TEXT NOT NULL UNIQUE, PRIMARY KEY(source_id, target_id))');
+          await customStatement('CREATE TABLE IF NOT EXISTS busy_series ('
+              'calendar_id TEXT NOT NULL, series_id TEXT NOT NULL, '
+              'from_utc INTEGER NOT NULL, targets TEXT NOT NULL, '
+              'PRIMARY KEY(calendar_id, series_id, from_utc))');
+          await customStatement('CREATE TABLE IF NOT EXISTS busy_exceptions ('
+              'source_id TEXT PRIMARY KEY, calendar_id TEXT NOT NULL, '
+              'series_id TEXT NOT NULL, start_utc INTEGER NOT NULL)');
           await customStatement('CREATE TABLE IF NOT EXISTS event_id_aliases ('
               'old_id TEXT PRIMARY KEY, event_id TEXT NOT NULL)');
           await customStatement('CREATE TABLE IF NOT EXISTS sync_openings ('

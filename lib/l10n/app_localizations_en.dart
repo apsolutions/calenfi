@@ -9,6 +9,62 @@ class L10nEn extends L10n {
   L10nEn([String locale = 'en']) : super(locale);
 
   @override
+  String get edBusyCalendars => 'Busy calendars';
+
+  @override
+  String get edBusyInfo =>
+      'Also create “Busy” blocks without meeting details or guests. Outlook uses only the primary calendar for availability. Links are local to this device.';
+
+  @override
+  String get edPrimary => 'Primary';
+
+  @override
+  String get edBusyFollowing => 'Block this and following occurrences';
+
+  @override
+  String get edBusyLoadError => 'Could not load busy calendars';
+
+  @override
+  String get guestChangeTitle => 'Suggest changes';
+
+  @override
+  String get guestChangeHint =>
+      'You are a guest. You can ask the organizer to change the meeting. Adding guests requires separate permission.';
+
+  @override
+  String get guestRequestIntro =>
+      'Please make the following changes to this meeting:';
+
+  @override
+  String get guestAdd => 'Invite';
+
+  @override
+  String get guestAddOnly => 'Add only the new guests in Yandex';
+
+  @override
+  String get guestCompose => 'Draft email to organizer';
+
+  @override
+  String get guestCopy => 'Copy request';
+
+  @override
+  String get guestUnconfirmed =>
+      'Yandex did not confirm these addresses. Check the meeting before asking the organizer. No automatic retry.';
+
+  @override
+  String get guestListed => 'Listed in Yandex (email delivery not verified)';
+
+  @override
+  String get guestMailFailed => 'Cannot open mail. Copy the request instead.';
+
+  @override
+  String get guestWeb => 'Open Yandex Calendar';
+
+  @override
+  String get guestInvalid =>
+      'Enter a single email address or select a contact.';
+
+  @override
   String get setInterfaceScale => 'Interface scale';
 
   @override
@@ -836,6 +892,29 @@ class L10nEn extends L10n {
 
   @override
   String get uiRetry => 'Retry';
+
+  @override
+  String get healthUnsent => 'Unsent changes';
+
+  @override
+  String get healthReply => 'Invitation response';
+
+  @override
+  String get healthStale => 'No recent updates';
+
+  @override
+  String get healthAttempts => 'Attempts';
+
+  @override
+  String get healthMissing =>
+      'The server could not find this meeting. Check the invitation in the web calendar.';
+
+  @override
+  String get healthCheck => 'Check sync';
+
+  @override
+  String get healthNotification =>
+      'Check calendar sync. See the app for details.';
 
   @override
   String get setDiagnostics => 'Diagnostics';

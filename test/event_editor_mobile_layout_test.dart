@@ -194,7 +194,7 @@ void main() {
       id: 'account-yandex',
       provider: ProviderType.caldav,
       displayName: 'Yandex 360',
-      email: 'ki@apsolutions.ru',
+      email: 'owner@company.example',
       config: AccountConfig(caldavHost: 'caldav.yandex.ru'),
     );
     const otherAccount = Account(
@@ -285,7 +285,7 @@ void main() {
       id: 'account-yandex',
       provider: ProviderType.caldav,
       displayName: 'Yandex 360',
-      email: 'ki@apsolutions.ru',
+      email: 'owner@company.example',
       config: AccountConfig(caldavHost: 'caldav.yandex.ru'),
     );
     const calendar = Calendar(

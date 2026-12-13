@@ -1,7 +1,7 @@
 // Регресс критичной заглушки: раньше упавшее outbox-задание молча ретраилось
 // вечно (retryCount писался, но нигде не читался) — правка на EWS «терялась»
 // без ошибки. Контракт после фикса: постоянная ошибка (Unsupported/Unimplemented)
-// сразу «сжигает» попытки и ставит аккаунту статус syncError; после лимита
+// сразу «сжигает» попытки и ставит аккаунту статус pushError; после лимита
 // задание больше не долбит сервер.
 
 import 'package:calenfi/data/local/db/database.dart';
@@ -53,7 +53,7 @@ void main() {
   });
   tearDown(() => db.close());
 
-  test('постоянная ошибка записи → статус syncError, а не тихий вечный ретрай',
+  test('постоянная ошибка записи → статус pushError, а не тихий вечный ретрай',
       () async {
     final cal = (await accounts.calendarsOf('a')).first;
     final e = CalendarEvent(
@@ -72,7 +72,9 @@ void main() {
 
     // Аккаунт помечен ошибкой (видно пользователю), а не «ok».
     final a = (await accounts.allAccounts()).first;
-    expect(a.status, AccountStatus.syncError);
+    expect(a.status, AccountStatus.pushError);
+    expect(a.incomingHealthy, isTrue);
+    expect(a.isHealthy, isFalse);
     expect(a.lastError, contains('не поддержана'));
 
     // Попытки «сожжены» — повторный синк уже не трогает задание.

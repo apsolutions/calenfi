@@ -19,6 +19,7 @@ import '../event_editor/event_editor_screen.dart';
 import 'calendar_state.dart';
 import 'linkified_text.dart';
 import 'pending_edits.dart';
+import '../event_editor/guest_changes.dart';
 import 'event_write_status.dart';
 import 'private_notes.dart';
 
@@ -42,6 +43,7 @@ class _EventDetails extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final e = event.primary;
+    final guest = guestAccount(ref, e);
     final l10n = L10n.of(context);
     final calInfo = ref.watch(calendarInfoProvider);
     final s = e.startUtc.toLocal();
@@ -90,13 +92,14 @@ class _EventDetails extends ConsumerWidget {
       child: Focus(
         autofocus: true,
         child: Padding(
-      // Снизу: 20 базовый + системная навигация (жест-бар/кнопки на S23 и т.п.)
-      // + 50 px запаса, чтобы кнопки футера не перекрывались меню телефона.
+      // Запас под системное меню нужен только на мобильных устройствах.
       padding: EdgeInsets.only(
-          bottom: 20 + 50 + mq.viewPadding.bottom + mq.viewInsets.bottom),
+        bottom: mq.viewPadding.bottom + mq.viewInsets.bottom +
+            (isMobilePlatform ? 70 : 0),
+      ),
       child: SingleChildScrollView(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: EdgeInsets.fromLTRB(20, 0, 20, isMobilePlatform ? 0 : 20),
           child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -213,8 +216,10 @@ class _EventDetails extends ConsumerWidget {
                   nav.pop();
                   EventEditor.open(rootContext, existing: e);
                 },
-                icon: const Icon(Icons.edit_outlined),
-                label: Text(l10n.detEdit),
+                icon: Icon(guest == null ? Icons.edit_outlined : Icons.person_add_alt),
+                label: Text(guest == null
+                    ? l10n.detEdit
+                    : '${l10n.guestAdd} · ${l10n.guestChangeTitle}'),
               ),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent),
@@ -642,6 +647,10 @@ class _EditableTitleState extends ConsumerState<_EditableTitle> {
     final t = _ctl.text.trim();
     setState(() => _editing = false);
     if (t.isEmpty || t == _title) return;
+    if (await interceptGuestEdit(context, ref, widget.event,
+        widget.event.copyWith(title: t)) || !mounted) {
+      return;
+    }
     setState(() => _title = t);
     final delay = ref.read(commitDelayProvider);
     await ref.read(pendingEditsProvider.notifier).stage(
@@ -705,7 +714,8 @@ class _EditableTitleState extends ConsumerState<_EditableTitle> {
               ignoring: !_hover,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 _btn(Icons.copy, l10n.detCopy, _copy),
-                _btn(Icons.edit_outlined, l10n.detEditTitle, _startEdit),
+                _btn(Icons.edit_outlined, guestAccount(ref, widget.event) != null
+                    ? l10n.guestChangeTitle : l10n.detEditTitle, _startEdit),
               ]),
             ),
           ),

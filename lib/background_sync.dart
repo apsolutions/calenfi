@@ -10,6 +10,7 @@ import 'package:timezone/data/latest.dart' as tzdata;
 
 import 'app/accounts_config.dart';
 import 'app/providers.dart';
+import 'app/sync_health.dart';
 import 'app/version.dart';
 import 'data/secure/data_dir.dart';
 import 'data/secure/secret_store.dart';
@@ -81,10 +82,15 @@ Future<void> _syncHeadless() async {
 
   final container = ProviderContainer();
   try {
-    final synced = await syncDueAccounts(container).timeout(_budget);
+    final int synced;
+    try {
+      synced = await syncDueAccounts(container).timeout(_budget);
+    } finally {
+      await checkSyncHealth(container.read(healthRepositoryProvider));
+    }
     await pushAgendaWidgetOnce(container);
     await rescheduleNotificationsOnce(container);
-    DiagLog.instance.add('bg', 'готово, аккаунтов синхронизировано: $synced');
+    DiagLog.instance.add('bg', 'готово, запрошено обновлений: $synced');
   } finally {
     container.dispose();
   }

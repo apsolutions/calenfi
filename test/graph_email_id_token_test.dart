@@ -18,18 +18,18 @@ void main() {
   test('адрес из claim email', () {
     expect(
       ConnectAccountService.graphEmailFromIdToken(_jwt({
-        'email': 'ikarpov@click2.money',
-        'preferred_username': 'other@click2.money',
+        'email': 'staff@corp.example',
+        'preferred_username': 'other@corp.example',
       })),
-      'ikarpov@click2.money',
+      'staff@corp.example',
     );
   });
 
   test('без email берётся preferred_username', () {
     expect(
       ConnectAccountService.graphEmailFromIdToken(
-          _jwt({'preferred_username': 'ikarpov@click2.money'})),
-      'ikarpov@click2.money',
+          _jwt({'preferred_username': 'staff@corp.example'})),
+      'staff@corp.example',
     );
   });
 

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../l10n/app_localizations.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:url_launcher/url_launcher.dart';
@@ -60,6 +61,32 @@ class NotificationService {
 
   static const _loginChannelId = 'calenfi_login';
   static const _loginNotificationId = 0x7fffff01;
+  static const _syncHealthId = 0x7fffff02;
+
+  // Never put a meeting title, email address or server error on the lock screen.
+  Future<void> syncHealth({required bool clear}) async {
+    if (!_supported) return;
+    await init(askPermission: false);
+    if (clear) {
+      await _plugin.cancel(_syncHealthId);
+      return;
+    }
+    final locale = PlatformDispatcher.instance.locale;
+    final l10n = lookupL10n(L10n.supportedLocales.firstWhere(
+      (l) => l.languageCode == locale.languageCode,
+      orElse: () => L10n.supportedLocales.firstWhere((l) => l.languageCode == 'en'),
+    ));
+    await _plugin.show(
+      _syncHealthId,
+      'Calenfi',
+      l10n.healthNotification,
+      NotificationDetails(android: AndroidNotificationDetails(
+        'calenfi_sync_health', l10n.healthCheck,
+        onlyAlertOnce: true,
+        visibility: NotificationVisibility.private,
+      )),
+    );
+  }
 
   /// Держит процесс приложения живым, пока человек входит в учётную запись
   /// в браузере.

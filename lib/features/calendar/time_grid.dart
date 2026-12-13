@@ -20,6 +20,7 @@ import 'calendar_state.dart'
 import 'event_block.dart';
 import 'event_details_sheet.dart';
 import 'pending_edits.dart';
+import '../event_editor/guest_changes.dart';
 import 'recurrence_scope_dialog.dart';
 import 'week_view.dart' show eventsForDay;
 
@@ -597,7 +598,8 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
 
     /// Повторяющееся событие: спрашиваем, правим вхождение или всю серию.
     /// null — пользователь отменил, превью убираем и ничего не отправляем.
-    Future<RecurrenceScope?> askScope() async {
+    Future<RecurrenceScope?> askScope(CalendarEvent updated) async {
+      if (await interceptGuestEdit(context, ref, e, updated) || !mounted) return null;
       if (!e.isRecurring) return RecurrenceScope.thisOnly;
       if (!mounted) return null;
       return askRecurrenceEditScope(context);
@@ -618,7 +620,7 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
         startUtc: newStart.toUtc(),
         endUtc: newEnd.toUtc(),
       );
-      final scope = await askScope();
+      final scope = await askScope(updated);
       if (scope == null) return;
       if (delay > Duration.zero) {
         await pending.stage(updated, delay, original: e, scope: scope);
@@ -644,7 +646,7 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
       }
       setState(() => _drag = null);
       if (newStart != start) {
-        final scope = await askScope();
+        final scope = await askScope(e.copyWith(startUtc: newStart.toUtc()));
         if (scope == null) return;
         await pending.stage(
           e.copyWith(startUtc: newStart.toUtc()),
@@ -661,7 +663,7 @@ class _TimeGridState extends ConsumerState<TimeGrid> {
       }
       setState(() => _drag = null);
       if (newEnd != end) {
-        final scope = await askScope();
+        final scope = await askScope(e.copyWith(endUtc: newEnd.toUtc()));
         if (scope == null) return;
         await pending.stage(
           e.copyWith(endUtc: newEnd.toUtc()),

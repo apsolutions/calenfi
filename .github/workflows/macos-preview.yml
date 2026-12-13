@@ -16,7 +16,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { flutter-version: '3.44.1', channel: stable, cache: true }
       - run: bash tools/setup_macos.sh
-      - run: flutter build macos --release
+      - run: flutter build macos --release --dart-define=CALENFI_PUBLIC_BUILD=true
       - name: Verify widget extension is embedded
         run: |
           app=build/macos/Build/Products/Release/calenfi.app

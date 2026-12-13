@@ -79,12 +79,12 @@ void main() {
     email: 'me@example.org',
   );
   const calendar = Calendar(
-    id: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+    id: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
     accountId: 'acc-yandex',
     name: 'Основной',
     color: 0,
   );
-  const href = '/calendars/me/events-10922764/series.ics';
+  const href = '/calendars/me/events-10000001/series.ics';
 
   const originalIcs = '''BEGIN:VCALENDAR\r
 VERSION:2.0\r
@@ -134,7 +134,7 @@ END:VCALENDAR''';
         10,
       ).millisecondsSinceEpoch.toString();
       final moved = CalendarEvent(
-        id: 'acc-yandex:events-10922764:series-uid:$recurrenceId',
+        id: 'acc-yandex:events-10000001:series-uid:$recurrenceId',
         calendarId: calendar.id,
         title: 'Moved',
         startUtc: DateTime.utc(2026, 9, 2, 11),
@@ -225,7 +225,7 @@ END:VCALENDAR''';
           );
           final rid = original.millisecondsSinceEpoch.toString();
           final moved = CalendarEvent(
-            id: 'acc-yandex:events-10922764:series-uid:$rid',
+            id: 'acc-yandex:events-10000001:series-uid:$rid',
             calendarId: calendar.id,
             title: 'Moved',
             startUtc: allDay
@@ -306,7 +306,7 @@ END:VCALENDAR''';
           10,
         ).millisecondsSinceEpoch.toString();
         final e = CalendarEvent(
-          id: 'acc-yandex:events-10922764:series-uid:$rid',
+          id: 'acc-yandex:events-10000001:series-uid:$rid',
           calendarId: calendar.id,
           title: 'Series',
           startUtc: DateTime.utc(2026, 9, 2, 10),
@@ -357,7 +357,7 @@ END:VCALENDAR''';
       10,
     ).millisecondsSinceEpoch.toString();
     final occurrence = CalendarEvent(
-      id: 'acc-yandex:events-10922764:series-uid:$recurrenceId',
+      id: 'acc-yandex:events-10000001:series-uid:$recurrenceId',
       calendarId: calendar.id,
       title: 'Перенесённый экземпляр',
       startUtc: DateTime.utc(2026, 9, 3, 15, 15),
@@ -366,7 +366,7 @@ END:VCALENDAR''';
       recurrenceId: recurrenceId,
       source: const EventSource(
         accountId: 'acc-yandex',
-        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
         providerEventId: href,
         etag: 'stale-etag',
       ),
@@ -443,7 +443,7 @@ END:VCALENDAR''';
       15,
     ).millisecondsSinceEpoch.toString();
     final occurrence = CalendarEvent(
-      id: 'acc-yandex:events-10922764:duration-series:$recurrenceId',
+      id: 'acc-yandex:events-10000001:duration-series:$recurrenceId',
       calendarId: calendar.id,
       title: 'Серия с duration',
       startUtc: DateTime.utc(2026, 10, 30, 15),
@@ -452,7 +452,7 @@ END:VCALENDAR''';
       recurrenceId: recurrenceId,
       source: const EventSource(
         accountId: 'acc-yandex',
-        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
         providerEventId: href,
         etag: 'stale-duration-etag',
       ),
@@ -507,7 +507,7 @@ END:VCALENDAR''';
       10,
     ).millisecondsSinceEpoch.toString();
     final occurrence = CalendarEvent(
-      id: 'acc-yandex:events-10922764:series-uid:$recurrenceId',
+      id: 'acc-yandex:events-10000001:series-uid:$recurrenceId',
       calendarId: calendar.id,
       title: 'Серия',
       startUtc: DateTime.utc(2026, 9, 3, 10),
@@ -516,7 +516,7 @@ END:VCALENDAR''';
       recurrenceId: recurrenceId,
       source: const EventSource(
         accountId: 'acc-yandex',
-        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
         providerEventId: href,
         etag: 'stale-etag',
       ),
@@ -571,7 +571,7 @@ END:VCALENDAR''';
       dio: _dioWith(adapter),
     );
     final master = CalendarEvent(
-      id: 'acc-yandex:events-10922764:series-uid',
+      id: 'acc-yandex:events-10000001:series-uid',
       calendarId: calendar.id,
       title: 'Новое название',
       startUtc: DateTime.utc(2026, 9, 1, 12),
@@ -579,7 +579,7 @@ END:VCALENDAR''';
       recurrenceRule: 'FREQ=WEEKLY;COUNT=5',
       source: const EventSource(
         accountId: 'acc-yandex',
-        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+        calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
         providerEventId: href,
         etag: 'master-stale-etag',
       ),
@@ -662,7 +662,7 @@ END:VCALENDAR''';
       2,
       10,
     ).millisecondsSinceEpoch.toString();
-    expect(moved.id, 'acc-yandex:events-10922764:series-uid:$recurrenceId');
+    expect(moved.id, 'acc-yandex:events-10000001:series-uid:$recurrenceId');
     expect(moved.recurrenceId, recurrenceId);
     expect(moved.recurrenceRule, 'FREQ=DAILY;COUNT=3');
     expect(moved.title, 'Перенесённый экземпляр');

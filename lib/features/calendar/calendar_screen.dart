@@ -633,12 +633,12 @@ class _SyncStatus extends ConsumerWidget {
           : iv * 2 + const Duration(minutes: 2);
       final isStale = now.difference(t) > limit;
       if (isStale) anyStale = true;
-      if (a.isHealthy && !isStale) {
+      if (a.incomingHealthy && !isStale) {
         freshCount++;
         if (oldestFresh == null || t.isBefore(oldestFresh)) oldestFresh = t;
       }
     }
-    final failed = accounts.any((a) => !a.isHealthy);
+    final failed = accounts.any((a) => !a.incomingHealthy);
     final stale = anyNever || anyStale;
     final ok = accounts.isNotEmpty && !failed && !stale;
     final warn = failed || stale;

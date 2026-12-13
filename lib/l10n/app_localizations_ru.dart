@@ -9,6 +9,61 @@ class L10nRu extends L10n {
   L10nRu([String locale = 'ru']) : super(locale);
 
   @override
+  String get edBusyCalendars => 'Календари занятости';
+
+  @override
+  String get edBusyInfo =>
+      'Дополнительно создать «Занят» без темы и участников. Для Outlook занятость видна в планировщике только в основном календаре. Связи хранятся на этом устройстве.';
+
+  @override
+  String get edPrimary => 'Основной';
+
+  @override
+  String get edBusyFollowing => 'Блокировать это и следующие занятия серии';
+
+  @override
+  String get edBusyLoadError => 'Не удалось загрузить календари занятости';
+
+  @override
+  String get guestChangeTitle => 'Предложить изменения';
+
+  @override
+  String get guestChangeHint =>
+      'Вы участник. Изменения можно предложить организатору. Для приглашения людей нужно отдельное разрешение.';
+
+  @override
+  String get guestRequestIntro => 'Прошу внести изменения во встречу:';
+
+  @override
+  String get guestAdd => 'Пригласить';
+
+  @override
+  String get guestAddOnly => 'Добавить в Яндексе только новых участников';
+
+  @override
+  String get guestCompose => 'Подготовить письмо организатору';
+
+  @override
+  String get guestCopy => 'Скопировать запрос';
+
+  @override
+  String get guestUnconfirmed =>
+      'Яндекс не подтвердил эти адреса. Проверьте встречу, прежде чем писать организатору. Автоповтора не будет.';
+
+  @override
+  String get guestListed => 'В списке Яндекса (доставка писем не проверена)';
+
+  @override
+  String get guestMailFailed =>
+      'Не удалось открыть почту. Можно скопировать запрос.';
+
+  @override
+  String get guestWeb => 'Открыть Яндекс Календарь';
+
+  @override
+  String get guestInvalid => 'Введите один адрес почты или выберите контакт.';
+
+  @override
   String get setInterfaceScale => 'Масштаб интерфейса';
 
   @override
@@ -850,6 +905,29 @@ class L10nRu extends L10n {
 
   @override
   String get uiRetry => 'Повторить';
+
+  @override
+  String get healthUnsent => 'Не отправлено';
+
+  @override
+  String get healthReply => 'Ответ на приглашение';
+
+  @override
+  String get healthStale => 'Давно нет обновлений';
+
+  @override
+  String get healthAttempts => 'Попытки';
+
+  @override
+  String get healthMissing =>
+      'Сервер не нашёл встречу. Проверьте приглашение в веб-календаре.';
+
+  @override
+  String get healthCheck => 'Проверить синхронизацию';
+
+  @override
+  String get healthNotification =>
+      'Проверьте синхронизацию календаря. Подробности в приложении.';
 
   @override
   String get setDiagnostics => 'Диагностика';

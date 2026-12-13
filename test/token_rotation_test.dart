@@ -59,7 +59,7 @@ void main() {
       clientId: 'client',
       tenant: 'tenant',
       refreshToken: 'старый',
-      email: 'ikarpov@click2.money',
+      email: 'staff@corp.example',
     );
     final dio = Dio()
       ..httpClientAdapter = _TokenAdapter({
@@ -71,11 +71,11 @@ void main() {
     expect(await token.accessTokenValid(dio), 'a1');
     expect(token.refreshToken, 'новый');
 
-    final key = GraphToken.secretKey('ikarpov@click2.money');
+    final key = GraphToken.secretKey('staff@corp.example');
     expect(SecretStore.instance.value(key), isNotNull);
     expect(_stored(backend, key)['refresh_token'], 'новый');
     // Перечитанный токен уже новый — следующий запуск не возьмёт погашенный.
-    expect(GraphToken.loadFor('ikarpov@click2.money')!.refreshToken, 'новый');
+    expect(GraphToken.loadFor('staff@corp.example')!.refreshToken, 'новый');
   });
 
   test('без нового токена в ответе keyring не трогаем', () async {
@@ -83,7 +83,7 @@ void main() {
       clientId: 'client',
       tenant: 'tenant',
       refreshToken: 'старый',
-      email: 'ikarpov@click2.money',
+      email: 'staff@corp.example',
     );
     final dio = Dio()
       ..httpClientAdapter =
@@ -95,7 +95,7 @@ void main() {
     // Записи токена в хранилище не появилось (warmUp кладёт туда только
     // служебную метку, самого ключа быть не должно).
     expect(
-      SecretStore.instance.value(GraphToken.secretKey('ikarpov@click2.money')),
+      SecretStore.instance.value(GraphToken.secretKey('staff@corp.example')),
       isNull,
     );
   });
@@ -106,7 +106,7 @@ void main() {
       clientSecret: 'secret',
       refreshToken: 'старый',
       tokenUri: 'https://oauth2.googleapis.com/token',
-      email: 'karpovilia@gmail.com',
+      email: 'person@example.org',
     );
     final dio = Dio()
       ..httpClientAdapter = _TokenAdapter({
@@ -117,7 +117,7 @@ void main() {
 
     await token.accessTokenValid(dio);
 
-    final key = GoogleToken.secretKey('karpovilia@gmail.com');
+    final key = GoogleToken.secretKey('person@example.org');
     expect(_stored(backend, key)['refresh_token'], 'новый');
   });
 }

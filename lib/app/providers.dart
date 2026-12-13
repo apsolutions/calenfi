@@ -2,6 +2,7 @@ import '../sync/platform_account_lock.dart';
 import 'dart:async';
 import 'dart:isolate';
 import 'dart:ui';
+import 'sync_health.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -152,7 +153,8 @@ final contactsStreamProvider = StreamProvider<List<ContactRow>>((ref) {
   return ref.watch(contactRepositoryProvider).watchAll();
 });
 
-/// Колбэк ручной синхронизации (FR-S3). Ручной синк СБРАСЫВАЕТ счётчики попыток
+/// Колбэк ручной синхронизации (FR-S3). Кроме отсутствующих ресурсов (404/410)
+/// ручной синк сбрасывает счётчики попыток
 /// Outbox — задания, «сгоревшие» из-за временной проблемы (протухший пароль),
 /// получают новый шанс после её починки. Фоновый синк ретраи не сбрасывает.
 final syncTriggerProvider = Provider<Future<void> Function()>((ref) {
@@ -281,6 +283,7 @@ final periodicSyncProvider = Provider<void>((ref) {
     try {
       await syncDue();
       await ref.read(syncEngineProvider).whenIdle();
+      await checkSyncHealth(ref.read(healthRepositoryProvider));
       await ref.read(notesSyncProvider).sync();
       DiagLog.instance.add('bg', 'фоновая задача: готово');
       message.send('done');

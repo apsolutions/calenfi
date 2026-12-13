@@ -379,6 +379,8 @@ class GoogleProvider implements CalendarProvider {
       id: '${acc.id}:${e['id']}',
       calendarId: cal.id,
       title: (e['summary'] ?? '(без названия)').toString(),
+      showAs: e['transparency'] == 'transparent' ? ShowAs.free : ShowAs.busy,
+      visibility: e['visibility'] == 'private' ? EventVisibility.private : EventVisibility.defaultVis,
       startUtc: start,
       endUtc: end,
       allDay: allDay,
@@ -422,6 +424,10 @@ class GoogleProvider implements CalendarProvider {
     final description = descriptionWithConference(e.description, e.conference);
     return {
       'summary': e.title,
+      'transparency': e.showAs == ShowAs.free ? 'transparent' : 'opaque',
+      if (e.title == 'Занят' && e.visibility == EventVisibility.private && e.reminders.isEmpty && e.attendees.isEmpty)
+        'reminders': {'useDefault':false},
+      if (e.visibility != EventVisibility.defaultVis) 'visibility': e.visibility.name,
       'start': time(e.startUtc),
       'end': time(e.endUtc),
       // Повторяющаяся серия (FR-E6): RRULE как есть. Времена шлём в UTC,

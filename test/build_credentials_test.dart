@@ -23,6 +23,12 @@ class _MemoryBackend extends KeyringBackend {
 }
 
 void main() {
+  test('public builds do not load application credentials', () {
+    if (const bool.fromEnvironment('CALENFI_PUBLIC_BUILD')) {
+      expect(BuildCredentials.values.isEmpty, isTrue);
+    }
+  });
+
   late Directory tmp;
 
   setUp(() {

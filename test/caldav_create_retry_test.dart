@@ -123,7 +123,7 @@ void main() {
     email: 'me@example.org',
   );
   const calendar = Calendar(
-    id: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+    id: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
     accountId: 'acc-yandex',
     name: 'Основной',
     color: 0,
@@ -163,7 +163,7 @@ void main() {
         endUtc: DateTime.utc(2026, 8, 28, 13),
         source: const EventSource(
           accountId: 'acc-yandex',
-          calendarId: 'acc-yandex|/calendars/me%40example.org/events-10922764/',
+          calendarId: 'acc-yandex|/calendars/me%40example.org/events-10000001/',
           providerEventId: localId,
         ),
       );
@@ -182,7 +182,7 @@ void main() {
         hasLength(1),
         reason: 'локальный UUID не должен стать дублем',
       );
-      expect(rows.single.id, 'acc-yandex:events-10922764:local-uuid-1');
+      expect(rows.single.id, 'acc-yandex:events-10000001:local-uuid-1');
       expect(rows.single.providerEventId, endsWith('/local-uuid-1.ics'));
       expect(rows.single.etag, 'etag-after-lost-response');
       expect(rows.single.dirty, isFalse);
@@ -191,7 +191,7 @@ void main() {
       expect(adapter.requests.first.headers['If-None-Match'], '*');
       expect(adapter.requests.first.body, contains('UID:local-uuid-1\n'));
       expect(adapter.requests.map((request) => request.uri.path).toSet(), {
-        '/calendars/me%40example.org/events-10922764/local-uuid-1.ics',
+        '/calendars/me%40example.org/events-10000001/local-uuid-1.ics',
       });
     },
   );

@@ -27,16 +27,16 @@ CAL=tools/calenfi
 $CAL agenda --from 2026-10-06T00:00:00 --to 2026-10-07T00:00:00
 
 # 2. Прочитать заметку (команда сначала забирает правки с других устройств).
-$CAL note --id 'acc-yandex:events-10922764:abc123'
+$CAL note --id 'acc-yandex:events-10000001:abc123'
 
 # 3. Записать заметку целиком (после записи она сразу уходит в Google Tasks).
-$CAL note --id 'acc-yandex:events-10922764:abc123' --set 'Повестка:
+$CAL note --id 'acc-yandex:events-10000001:abc123' --set 'Повестка:
 1. Статус интеграции
 2. Сроки пилота
 Подготовить: цифры по нагрузке'
 
 # 4. Удалить заметку.
-$CAL note --id 'acc-yandex:events-10922764:abc123' --clear
+$CAL note --id 'acc-yandex:events-10000001:abc123' --clear
 
 # 5. Просто синхронизировать заметки.
 $CAL notes-sync
@@ -53,7 +53,7 @@ $CAL notes-sync
 **Дописать, а не заменить.** `--set` заменяет весь текст. Чтобы дополнить, сначала прочитать заметку, добавить свой текст к прочитанному и записать результат одной командой:
 
 ```bash
-ID='acc-yandex:events-10922764:abc123'
+ID='acc-yandex:events-10000001:abc123'
 old=$($CAL note --id "$ID" 2>/dev/null | python3 -c 'import sys,json; print(json.load(sys.stdin).get("note") or "")')
 new="$old
 
@@ -81,7 +81,7 @@ $CAL note --id "$ID" --set "$new"
 1. Статус интеграции
 
 ⸻
-calenfi-note {"id":"e6d2f734-…","start":1790949600000,"keys":["id:acc-yandex:events-10922764:abc123","key:созвон по интеграции|1790949600000|1790953200000"]}
+calenfi-note {"id":"e6d2f734-…","start":1790949600000,"keys":["id:acc-yandex:events-10000001:abc123","key:созвон по интеграции|1790949600000|1790953200000"]}
 ```
 
 Хвост начинается с пустой строки, строки `⸻` и префикса `calenfi-note `, дальше одна строка JSON:

@@ -254,6 +254,7 @@ class EwsProvider implements CalendarProvider {
 <m:SavedItemFolderId><t:DistinguishedFolderId Id="calendar"/></m:SavedItemFolderId>
 <m:Items><t:CalendarItem>
 <t:Subject>${_esc(e.title)}</t:Subject>
+${e.visibility == EventVisibility.private ? '<t:Sensitivity>Private</t:Sensitivity>' : ''}
 ${e.description == null ? '' : '<t:Body BodyType="Text">${_esc(e.description!)}</t:Body>'}
 <t:ReminderIsSet>false</t:ReminderIsSet>
 <t:Start>${_z(e.startUtc)}</t:Start>
@@ -303,6 +304,8 @@ ${_attendeesXml(attendees)}
       set('item:Subject', 't', '<t:Subject>${_esc(e.title)}</t:Subject>'),
       set('calendar:Start', 't', '<t:Start>${_z(e.startUtc)}</t:Start>'),
       set('calendar:End', 't', '<t:End>${_z(e.endUtc)}</t:End>'),
+      set('calendar:LegacyFreeBusyStatus', 't',
+          '<t:LegacyFreeBusyStatus>${e.showAs == ShowAs.free ? 'Free' : 'Busy'}</t:LegacyFreeBusyStatus>'),
       if (e.location != null)
         set('calendar:Location', 't', '<t:Location>${_esc(e.location!)}</t:Location>'),
       if (e.description != null)

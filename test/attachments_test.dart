@@ -68,8 +68,8 @@ void main() {
 
     final start = DateTime.utc(2026, 9, 21, 16);
     final event = CalendarEvent(
-      id: 'acc-yandex:events-10922764:141zhigo4681x3d24wkv222bgyandex.ru',
-      calendarId: 'acc-yandex|events-10922764',
+      id: 'acc-yandex:events-10000001:141zhigo4681x3d24wkv222bgyandex.ru',
+      calendarId: 'acc-yandex|events-10000001',
       title: 'Собеседование Морозов Илья Олегович',
       startUtc: start,
       endUtc: start.add(const Duration(hours: 1)),
@@ -83,7 +83,7 @@ void main() {
       ],
       source: const EventSource(
         accountId: 'acc-yandex',
-        calendarId: 'acc-yandex|events-10922764',
+        calendarId: 'acc-yandex|events-10000001',
       ),
     );
     final merged = MergedEvent(

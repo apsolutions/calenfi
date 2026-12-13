@@ -101,7 +101,7 @@ class _AccountTile extends ConsumerWidget {
             // Отозванный токен (invalid_grant) лечится только новым входом,
             // и кнопка нужна прямо на ошибке: иначе остаётся «удалить и
             // завести заново», то есть потерять настройки записи.
-            trailing: _usesOAuth(account.provider)
+            trailing: !account.incomingHealthy && _usesOAuth(account.provider)
                 ? TextButton(
                     onPressed: () => _reconnect(context, ref),
                     child: Text(l10n.accReconnect),
@@ -250,6 +250,7 @@ class _AccountTile extends ConsumerWidget {
       AccountStatus.authError => l10n.accStatusAuthError,
       AccountStatus.needsReconnect => l10n.accStatusNeedsReconnect,
       AccountStatus.syncError => l10n.accStatusSyncError,
+      AccountStatus.pushError => l10n.healthUnsent,
       AccountStatus.offline => l10n.accStatusOffline,
     };
   }

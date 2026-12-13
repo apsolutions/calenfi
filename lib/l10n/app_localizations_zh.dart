@@ -9,6 +9,57 @@ class L10nZh extends L10n {
   L10nZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get edBusyCalendars => '忙碌日历';
+
+  @override
+  String get edBusyInfo => '另建不含主题和参与者的忙碌时段。Outlook 仅使用主日历显示忙闲状态。关联仅保存在本机。';
+
+  @override
+  String get edPrimary => '主日历';
+
+  @override
+  String get edBusyFollowing => '阻止本次及后续活动的时间';
+
+  @override
+  String get edBusyLoadError => '无法加载忙碌日历';
+
+  @override
+  String get guestChangeTitle => '建议更改';
+
+  @override
+  String get guestChangeHint => '您是受邀者。您可以向组织者建议更改会议。邀请其他人需要单独的权限。';
+
+  @override
+  String get guestRequestIntro => '请对本次会议做以下更改：';
+
+  @override
+  String get guestAdd => '邀请';
+
+  @override
+  String get guestAddOnly => '仅在 Yandex 中添加新受邀者';
+
+  @override
+  String get guestCompose => '起草邮件给组织者';
+
+  @override
+  String get guestCopy => '复制请求';
+
+  @override
+  String get guestUnconfirmed => 'Yandex 未确认这些地址。联系组织者之前请检查会议。不会自动重试。';
+
+  @override
+  String get guestListed => '已列入 Yandex 名单（邮件送达情况未验证）';
+
+  @override
+  String get guestMailFailed => '无法打开邮件应用，请复制请求。';
+
+  @override
+  String get guestWeb => '打开 Yandex 日历';
+
+  @override
+  String get guestInvalid => '请输入一个电子邮件地址或选择联系人。';
+
+  @override
   String get setInterfaceScale => '界面缩放';
 
   @override
@@ -824,6 +875,27 @@ class L10nZh extends L10n {
 
   @override
   String get uiRetry => '重试';
+
+  @override
+  String get healthUnsent => '未发送的更改';
+
+  @override
+  String get healthReply => '邀请回复';
+
+  @override
+  String get healthStale => '最近没有更新';
+
+  @override
+  String get healthAttempts => '尝试次数';
+
+  @override
+  String get healthMissing => '服务器找不到此会议。请在网页版日历中检查邀请。';
+
+  @override
+  String get healthCheck => '检查同步';
+
+  @override
+  String get healthNotification => '请检查日历同步。详情请查看应用。';
 
   @override
   String get setDiagnostics => '诊断';

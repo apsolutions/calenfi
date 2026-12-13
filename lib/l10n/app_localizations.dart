@@ -105,6 +105,108 @@ abstract class L10n {
     Locale('zh'),
   ];
 
+  /// No description provided for @edBusyCalendars.
+  ///
+  /// In en, this message translates to:
+  /// **'Busy calendars'**
+  String get edBusyCalendars;
+
+  /// No description provided for @edBusyInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Also create “Busy” blocks without meeting details or guests. Outlook uses only the primary calendar for availability. Links are local to this device.'**
+  String get edBusyInfo;
+
+  /// No description provided for @edPrimary.
+  ///
+  /// In en, this message translates to:
+  /// **'Primary'**
+  String get edPrimary;
+
+  /// No description provided for @edBusyFollowing.
+  ///
+  /// In en, this message translates to:
+  /// **'Block this and following occurrences'**
+  String get edBusyFollowing;
+
+  /// No description provided for @edBusyLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load busy calendars'**
+  String get edBusyLoadError;
+
+  /// No description provided for @guestChangeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest changes'**
+  String get guestChangeTitle;
+
+  /// No description provided for @guestChangeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'You are a guest. You can ask the organizer to change the meeting. Adding guests requires separate permission.'**
+  String get guestChangeHint;
+
+  /// No description provided for @guestRequestIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Please make the following changes to this meeting:'**
+  String get guestRequestIntro;
+
+  /// No description provided for @guestAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite'**
+  String get guestAdd;
+
+  /// No description provided for @guestAddOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Add only the new guests in Yandex'**
+  String get guestAddOnly;
+
+  /// No description provided for @guestCompose.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft email to organizer'**
+  String get guestCompose;
+
+  /// No description provided for @guestCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy request'**
+  String get guestCopy;
+
+  /// No description provided for @guestUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Yandex did not confirm these addresses. Check the meeting before asking the organizer. No automatic retry.'**
+  String get guestUnconfirmed;
+
+  /// No description provided for @guestListed.
+  ///
+  /// In en, this message translates to:
+  /// **'Listed in Yandex (email delivery not verified)'**
+  String get guestListed;
+
+  /// No description provided for @guestMailFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot open mail. Copy the request instead.'**
+  String get guestMailFailed;
+
+  /// No description provided for @guestWeb.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Yandex Calendar'**
+  String get guestWeb;
+
+  /// No description provided for @guestInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a single email address or select a contact.'**
+  String get guestInvalid;
+
   /// No description provided for @setInterfaceScale.
   ///
   /// In en, this message translates to:
@@ -1562,6 +1664,48 @@ abstract class L10n {
   /// In en, this message translates to:
   /// **'Retry'**
   String get uiRetry;
+
+  /// No description provided for @healthUnsent.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsent changes'**
+  String get healthUnsent;
+
+  /// No description provided for @healthReply.
+  ///
+  /// In en, this message translates to:
+  /// **'Invitation response'**
+  String get healthReply;
+
+  /// No description provided for @healthStale.
+  ///
+  /// In en, this message translates to:
+  /// **'No recent updates'**
+  String get healthStale;
+
+  /// No description provided for @healthAttempts.
+  ///
+  /// In en, this message translates to:
+  /// **'Attempts'**
+  String get healthAttempts;
+
+  /// No description provided for @healthMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'The server could not find this meeting. Check the invitation in the web calendar.'**
+  String get healthMissing;
+
+  /// No description provided for @healthCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Check sync'**
+  String get healthCheck;
+
+  /// No description provided for @healthNotification.
+  ///
+  /// In en, this message translates to:
+  /// **'Check calendar sync. See the app for details.'**
+  String get healthNotification;
 
   /// No description provided for @setDiagnostics.
   ///

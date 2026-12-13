@@ -9,6 +9,65 @@ class L10nFr extends L10n {
   L10nFr([String locale = 'fr']) : super(locale);
 
   @override
+  String get edBusyCalendars => 'Calendriers de disponibilité';
+
+  @override
+  String get edBusyInfo =>
+      'Ajouter des créneaux occupés sans détails ni invités. Outlook utilise uniquement le calendrier principal. Liens conservés sur cet appareil.';
+
+  @override
+  String get edPrimary => 'Principal';
+
+  @override
+  String get edBusyFollowing => 'Bloquer cette occurrence et les suivantes';
+
+  @override
+  String get edBusyLoadError => 'Impossible de charger les calendriers';
+
+  @override
+  String get guestChangeTitle => 'Proposer des modifications';
+
+  @override
+  String get guestChangeHint =>
+      'Vous pouvez proposer des modifications à l’organisateur. Inviter d’autres personnes nécessite une autorisation distincte.';
+
+  @override
+  String get guestRequestIntro =>
+      'Merci d’apporter ces modifications à la réunion :';
+
+  @override
+  String get guestAdd => 'Inviter';
+
+  @override
+  String get guestAddOnly =>
+      'Ajouter uniquement les nouveaux invités dans Yandex';
+
+  @override
+  String get guestCompose => 'Préparer un e-mail à l’organisateur';
+
+  @override
+  String get guestCopy => 'Copier la demande';
+
+  @override
+  String get guestUnconfirmed =>
+      'Yandex n’a pas confirmé ces adresses. Vérifiez la réunion avant d’écrire à l’organisateur. Aucun nouvel essai automatique.';
+
+  @override
+  String get guestListed =>
+      'Inscrits dans Yandex (réception des e-mails non vérifiée)';
+
+  @override
+  String get guestMailFailed =>
+      'Impossible d’ouvrir la messagerie. Copiez la demande.';
+
+  @override
+  String get guestWeb => 'Ouvrir Yandex Calendar';
+
+  @override
+  String get guestInvalid =>
+      'Saisissez une adresse e-mail ou sélectionnez un contact.';
+
+  @override
   String get setInterfaceScale => 'Échelle de l’interface';
 
   @override
@@ -840,6 +899,29 @@ class L10nFr extends L10n {
 
   @override
   String get uiRetry => 'Réessayer';
+
+  @override
+  String get healthUnsent => 'Modifications non envoyées';
+
+  @override
+  String get healthReply => 'Réponse à l’invitation';
+
+  @override
+  String get healthStale => 'Pas de mise à jour récente';
+
+  @override
+  String get healthAttempts => 'Tentatives';
+
+  @override
+  String get healthMissing =>
+      'Le serveur ne trouve pas la réunion. Vérifiez l’invitation dans le calendrier en ligne.';
+
+  @override
+  String get healthCheck => 'Vérifier la synchronisation';
+
+  @override
+  String get healthNotification =>
+      'Vérifiez la synchronisation. Détails dans l’application.';
 
   @override
   String get setDiagnostics => 'Diagnostic';

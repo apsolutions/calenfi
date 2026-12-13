@@ -109,6 +109,7 @@ class _RawVEvent {
 class CalDavProvider
     implements
         CalendarProvider,
+        GuestInvitationWriter,
         InvitationResponseValidator,
         InviteResponseVerifier {
   CalDavProvider({required this.account, required this.password, Dio? dio})
@@ -635,14 +636,30 @@ class CalDavProvider
       if (saved == null ||
           saved.startUtc != wanted.startUtc ||
           saved.endUtc != wanted.endUtc ||
+          saved.transparent != wanted.transparent ||
           saved.allDay != wanted.allDay ||
           saved.summary != wanted.summary ||
           saved.rrule != wanted.rrule) {
         throw StateError(
           'Сервер календаря не подтвердил изменение: сохранённая встреча '
           'отличается от отправленной. Правка остаётся в очереди. '
-          'Если вы приглашённый участник, время меняет организатор.',
+          'У приглашённого участника могут быть ограничены права.',
         );
+      }
+      if (isYandexCalDavAccount(acc)) {
+        // Yandex may list the organizer separately or as an ATTENDEE as
+        // well. Ignore that representation, ordering and RSVP changes.
+        Set<String> guests(VEvent event) => {
+          for (final a in event.attendees)
+            if (a.email.trim().toLowerCase() !=
+                wanted.organizerEmail?.trim().toLowerCase())
+              a.email.trim().toLowerCase(),
+        };
+        if (!const SetEquality<String>().equals(guests(saved), guests(wanted))) {
+          throw StateError(
+            'Яндекс не подтвердил состав участников. Проверьте встречу в календаре.',
+          );
+        }
       }
     }
     return e
@@ -783,7 +800,7 @@ class CalDavProvider
     CalendarEvent updated,
     String remoteUid,
   ) {
-    const replacedProperties = {
+    final replacedProperties = {
       'DTSTAMP',
       'SEQUENCE',
       'DTSTART',
@@ -791,6 +808,8 @@ class CalDavProvider
       // RFC 5545 allows DURATION instead of DTEND, but never both. Generated
       // updates use DTEND, so an old DURATION must not survive the merge.
       'DURATION',
+      'TRANSP',
+      if (updated.visibility != EventVisibility.defaultVis) 'CLASS',
       'SUMMARY',
       'RRULE',
       'LOCATION',
@@ -1147,6 +1166,93 @@ class CalDavProvider
     });
   }
 
+  Uri _invitationResource(Account acc, CalendarEvent e) {
+    if (acc.id != account.id ||
+        e.source.accountId != acc.id ||
+        e.source.providerEventId == null) {
+      throw ArgumentError('CalDAV RSVP: событие не принадлежит аккаунту');
+    }
+    final uri = Uri.parse(
+      _url(_resourceHref(_calOf(e), e, _uidOf(acc, _calOf(e), e))),
+    );
+    if (uri.origin != Uri.parse(_base).origin || uri.userInfo.isNotEmpty) {
+      throw ArgumentError('CalDAV RSVP: ресурс находится на другом сервере');
+    }
+    return uri;
+  }
+
+  @override
+  Future<CalendarEvent> addGuests(
+    Account acc,
+    CalendarEvent e,
+    Set<String> emails,
+  ) async {
+    final host = yandexGuestOrganizer(acc, e);
+    if (host == null || e.isRecurring || e.isCancelled ||
+        emails.isEmpty || !emails.every(isGuestMailbox)) {
+      throw UnsupportedError('Cannot invite guests to this event');
+    }
+    final uri = _invitationResource(acc, e);
+    final cal = _calOf(e);
+    final uid = _uidOf(acc, cal, e);
+    final me = acc.email.trim().toLowerCase();
+    _RawVEvent checked(String ics) {
+      final components = _rawVEvents(ics);
+      if (components.length != 1) {
+        throw StateError('Expected a single invitation');
+      }
+      final v = components.single.event;
+      if (_canonicalUid(acc, cal, v.uid) != uid ||
+          v.rrule != null || v.recurrenceIdUtc != null ||
+          v.status == 'CANCELLED' ||
+          v.organizerEmail?.trim().toLowerCase() != host.toLowerCase() ||
+          !v.attendees.any((a) => a.email.trim().toLowerCase() == me) ||
+          !v.startUtc.isAtSameMomentAs(e.startUtc) || !v.endUtc.isAtSameMomentAs(e.endUtc) ||
+          v.allDay != e.allDay || v.summary != e.title) {
+        throw StateError('Invitation changed; review it before adding guests');
+      }
+      return components.single;
+    }
+
+    final original = await _readInvite(uri);
+    final ics = original.data.toString();
+    final resource = checked(ics);
+    final known = {
+      host.toLowerCase(),
+      for (final a in resource.event.attendees) a.email.trim().toLowerCase(),
+    };
+    final additions = emails.where((email) => known.add(email.toLowerCase())).toList();
+    var stored = original;
+    if (additions.isNotEmpty) {
+      final etag = original.headers.value('etag')?.trim();
+      if (etag == null || etag.isEmpty || etag == '*' || etag.startsWith('W/')) {
+        throw UnsupportedError('No usable invitation version');
+      }
+      // Preserve the host's scheduling metadata, responses, conference,
+      // attachments, time zones and alarms. Never serialize the guest's copy
+      // as an organizer edit, even if the draft also contains a new title.
+      final eol = ics.startsWith('\r\n', resource.match.start + 'BEGIN:VEVENT'.length)
+          ? '\r\n' : '\n';
+      final added = additions.map((address) =>
+        'ATTENDEE;ROLE=REQ-PARTICIPANT;CUTYPE=INDIVIDUAL;PARTSTAT=NEEDS-ACTION;'
+        '$eol RSVP=TRUE:mailto:$address$eol').join();
+      final insert = resource.match.start + 'BEGIN:VEVENT'.length + eol.length;
+      await _dio.requestUri(
+        uri,
+        data: ics.replaceRange(insert, insert, added),
+        options: _requestOptions('PUT', headers: {
+          'Content-Type': 'text/calendar; charset=utf-8',
+          'If-Match': etag,
+        })..followRedirects = false,
+      );
+      stored = await _readInvite(uri);
+    }
+    final saved = checked(stored.data.toString()).event;
+    return _build(acc, cal, saved, e.source.providerEventId!,
+        stored.headers.value('etag')?.trim(), saved.startUtc, saved.endUtc, null)
+        .withLocalId(e.id);
+  }
+
   Future<Uri> _inviteUri(Account acc, CalendarEvent e, ResponseStatus r) async {
     if (!{
       ResponseStatus.accepted,
@@ -1159,17 +1265,7 @@ class CalDavProvider
         'Unsupported invitation response',
       );
     }
-    if (acc.id != account.id ||
-        e.source.accountId != acc.id ||
-        e.source.providerEventId == null) {
-      throw ArgumentError('CalDAV RSVP: событие не принадлежит аккаунту');
-    }
-    final uri = Uri.parse(
-      _url(_resourceHref(_calOf(e), e, _uidOf(acc, _calOf(e), e))),
-    );
-    if (uri.origin != Uri.parse(_base).origin || uri.userInfo.isNotEmpty) {
-      throw ArgumentError('CalDAV RSVP: ресурс находится на другом сервере');
-    }
+    final uri = _invitationResource(acc, e);
     final capabilities = await _dio.requestUri(
       uri,
       options: _requestOptions('OPTIONS')..followRedirects = false,
@@ -1686,7 +1782,7 @@ class CalDavProvider
   }
 
   /// Короткий стабильный токен календаря для id события: последний непустой
-  /// сегмент пути (напр. `events-10922764`). Нужен, чтобы id был УНИКАЛЕН per
+  /// сегмент пути (напр. `events-10000001`). Нужен, чтобы id был УНИКАЛЕН per
   /// календарь: CalDAV-сервер (Яндекс) кладёт одно приглашение с одним UID в
   /// НЕСКОЛЬКО коллекций (основной календарь + календарь переговорки). Раньше
   /// id был `acc:UID` — одна строка на все копии, и copy из скрытого календаря
@@ -1839,6 +1935,8 @@ class CalDavProvider
         ),
       ],
       myResponse: response,
+      showAs: v.transparent ? ShowAs.free : ShowAs.busy,
+      visibility: v.isPrivate ? EventVisibility.private : EventVisibility.defaultVis,
       status: status,
       attachments: [
         for (final a in v.attachments)
@@ -1911,9 +2009,13 @@ class CalDavProvider
       );
     }
     buf
-      ..writeln('DTSTART:${_z(e.startUtc)}')
-      ..writeln('DTEND:${_z(e.endUtc)}')
+      ..writeln(e.allDay ? 'DTSTART;VALUE=DATE:${_z(e.startUtc).substring(0,8)}' : 'DTSTART:${_z(e.startUtc)}')
+      ..writeln(e.allDay ? 'DTEND;VALUE=DATE:${_z(e.endUtc).substring(0,8)}' : 'DTEND:${_z(e.endUtc)}')
+      ..writeln('TRANSP:${e.showAs == ShowAs.free ? 'TRANSPARENT' : 'OPAQUE'}')
       ..writeln('SUMMARY:${_esc(e.title)}');
+    if (e.visibility != EventVisibility.defaultVis) {
+      buf.writeln('CLASS:${e.visibility.name.toUpperCase()}');
+    }
     // Повторяющаяся серия (FR-E6). RRULE только у мастера, не у экземпляров.
     if (e.recurrenceRule != null && e.recurrenceId == null) {
       buf.writeln('RRULE:${e.recurrenceRule}');

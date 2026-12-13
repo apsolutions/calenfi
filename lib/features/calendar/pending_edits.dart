@@ -15,6 +15,8 @@ class PendingEdit {
     required this.deadline,
     required this.op,
     this.original,
+    this.busyCalendars,
+    this.busyFollowing = false,
     this.scope = RecurrenceScope.thisOnly,
   });
   final DateTime deadline;
@@ -30,6 +32,8 @@ class PendingEdit {
   /// серию. Выбор пользователь делает до правки; сюда он доезжает вместе с
   /// исходным временем вхождения ([original]) — по нему адаптер считает сдвиг.
   final RecurrenceScope scope;
+  final Set<String>? busyCalendars;
+  final bool busyFollowing;
 }
 
 /// Отложенная отправка изменений событий (перенос/ресайз) на сервер.
@@ -54,6 +58,8 @@ class PendingEditsNotifier extends StateNotifier<Map<String, PendingEdit>> {
   Future<void> stage(CalendarEvent updated, Duration delay,
       {String op = 'update',
       CalendarEvent? original,
+      Set<String>? busyCalendars,
+      bool busyFollowing = false,
       RecurrenceScope scope = RecurrenceScope.thisOnly}) async {
     await _events.putLocalDirty(updated); // локально видно правку сразу
     _timers.remove(updated.id)?.cancel(); // сброс таймера при новом изменении
@@ -61,22 +67,30 @@ class PendingEditsNotifier extends StateNotifier<Map<String, PendingEdit>> {
     // остаётся create) и первое original (отмена всегда → к облачному).
     final prev = state[updated.id];
     final keepOp = prev?.op ?? op;
+    if (busyCalendars == null) {
+      busyCalendars = prev?.busyCalendars;
+      busyFollowing = prev?.busyFollowing ?? false;
+    }
     final base = prev?.original ?? original;
     if (delay <= Duration.zero) {
       _clear(updated.id);
       // сразу на сервер, без ожидающего UI
-      await _commit(updated.id, keepOp, scope: scope, original: base);
+      await _commit(updated.id, keepOp, scope: scope, original: base,
+          busyCalendars: busyCalendars, busyFollowing: busyFollowing);
       return;
     }
     _timers[updated.id] = Timer(
       delay,
-      () => _commit(updated.id, keepOp, scope: scope, original: base),
+      () => _commit(updated.id, keepOp, scope: scope, original: base,
+          busyCalendars: busyCalendars, busyFollowing: busyFollowing),
     );
     state = {
       ...state,
       updated.id: PendingEdit(
         deadline: DateTime.now().add(delay),
         op: keepOp,
+        busyCalendars: busyCalendars,
+        busyFollowing: busyFollowing,
         original: base,
         scope: scope,
       ),
@@ -92,6 +106,8 @@ class PendingEditsNotifier extends StateNotifier<Map<String, PendingEdit>> {
       pend?.op ?? 'update',
       scope: pend?.scope ?? RecurrenceScope.thisOnly,
       original: pend?.original,
+      busyCalendars: pend?.busyCalendars,
+      busyFollowing: pend?.busyFollowing ?? false,
     );
   }
 
@@ -129,6 +145,8 @@ class PendingEditsNotifier extends StateNotifier<Map<String, PendingEdit>> {
         _scopePayload(
           pend?.scope ?? RecurrenceScope.thisOnly,
           pend?.original,
+          pend?.busyCalendars,
+          pend?.busyFollowing ?? false,
         ),
       );
     }
@@ -147,9 +165,11 @@ class PendingEditsNotifier extends StateNotifier<Map<String, PendingEdit>> {
     String op, {
     RecurrenceScope scope = RecurrenceScope.thisOnly,
     CalendarEvent? original,
+    Set<String>? busyCalendars,
+    bool busyFollowing = false,
   }) async {
     _clear(id);
-    await _events.enqueue(op, id, _scopePayload(scope, original));
+    await _events.enqueue(op, id, _scopePayload(scope, original, busyCalendars, busyFollowing));
     final e = await _events.getByReference(id);
     if (e != null) {
       final accId = e.source.accountId.isNotEmpty
@@ -164,7 +184,11 @@ class PendingEditsNotifier extends StateNotifier<Map<String, PendingEdit>> {
   static Map<String, dynamic> _scopePayload(
     RecurrenceScope scope,
     CalendarEvent? original,
+    Set<String>? busyCalendars,
+    bool busyFollowing,
   ) => {
+    if (busyCalendars != null) 'busyCalendars': busyCalendars.toList(),
+    if (busyFollowing) 'busyFollowing': true,
     'scope': scope.index,
     if (original != null)
       'origStart': original.startUtc.toUtc().millisecondsSinceEpoch,

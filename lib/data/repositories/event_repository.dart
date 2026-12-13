@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:collection/collection.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../domain/models/calendar_event.dart';
 import '../../domain/models/enums.dart';
@@ -11,6 +12,8 @@ import '../../services/dedup_engine.dart';
 import '../local/db/database.dart';
 import '../mappers/event_mapper.dart';
 import 'event_sequence_repository.dart';
+
+part 'busy_links.dart';
 
 /// Доступ к событиям в локальной БД + дедуп для UI (docs/architecture.md §3/§10).
 class EventRepository {
@@ -86,7 +89,29 @@ class EventRepository {
   Future<CalendarEvent?> getByReference(String id) =>
       _db.transaction(() async => getById(await resolveEventId(id)));
 
+  /// Never overwrite a local edit made while Yandex was adding invitees.
+  Future<void> applyGuestList(CalendarEvent before, CalendarEvent stored) =>
+      _db.writeTransaction(() async {
+        final row = await (_db.select(_db.events)
+              ..where((e) => e.id.equals(before.id)))
+            .getSingleOrNull();
+        if (row == null || row.dirty || row.deletedRemotely ||
+            row.etag != before.source.etag ||
+            row.providerEventId != before.source.providerEventId) {
+          return;
+        }
+        await (_db.update(_db.events)..where((e) => e.id.equals(row.id))).write(
+          EventsCompanion(
+            attendeesJson: _mapper.toCompanion(stored).attendeesJson,
+            etag: Value(stored.source.etag),
+          ),
+        );
+      });
+
   Future<void> _rememberIdentity(String oldId, String newId) async {
+    await _db.customStatement('UPDATE busy_exceptions SET source_id = ? WHERE source_id = ?', [newId, oldId]);
+    await _db.customStatement('UPDATE busy_links SET source_id = ? WHERE source_id = ?', [newId, oldId]);
+    await _db.customStatement('UPDATE busy_links SET block_id = ? WHERE block_id = ?', [newId, oldId]);
     await _db.customStatement(
       'UPDATE event_id_aliases SET event_id = ? WHERE event_id = ?',
       [newId, oldId],
@@ -209,6 +234,8 @@ class EventRepository {
     await _db.writeTransaction(() async {
       final sequence = EventSequenceRepository(_db);
       final beforePull = await sequence.snapshot(calendarId);
+      await _rebindExchangeBlocks(calendarId, upserts);
+      final linked = await _linkedSources(calendarId);
       // Read protection at commit time, not before the network await. Staged
       // edits have no outbox entry yet, but must also survive refresh.
       protectedIds = {
@@ -294,6 +321,7 @@ class EventRepository {
         }
         await q.go();
       }
+      await _refreshBusy(calendarId, linked, protectedIds);
       await sequence.pulled(calendarId, beforePull,
         sources: {for (final e in upserts) e.id: e.source});
     });
@@ -339,8 +367,12 @@ class EventRepository {
         .write(const EventsCompanion(deletedRemotely: Value(true)));
   }
 
-  Future<void> hardDelete(String id) =>
-      (_db.delete(_db.events)..where((e) => e.id.equals(id))).go();
+  Future<void> hardDelete(String id) => _db.writeTransaction(() async {
+    await _db.customStatement('DELETE FROM busy_exceptions WHERE source_id = ?', [id]);
+    await _reconcileBusy(id, null);
+    await _db.customStatement('DELETE FROM busy_links WHERE block_id = ?', [id]);
+    await (_db.delete(_db.events)..where((e) => e.id.equals(id))).go();
+  });
 
   /// Сверка окна: удаляет события календаря в [startUtc, endUtc), которых нет в
   /// [keepIds] (т.е. удалённые/перенесённые в источнике). НЕ трогает локальные
@@ -476,6 +508,19 @@ class EventRepository {
             .write(OutboxCompanion(eventId: Value(saved.id)));
         await hardDelete(sent.id);
       }
+      final payload = jsonDecode(item.payloadJson) as Map<String, dynamic>;
+      if (item.op == 'create' && sent.recurrenceRule != null &&
+          saved.source.providerEventId != null && payload['busyCalendars'] != null &&
+          sent.showAs == ShowAs.busy) {
+        // The returned master disappears on a window pull. Create only
+        // per-instance blocks when the actual occurrences arrive.
+        await _setSeries(saved.calendarId, saved.source.providerEventId!, sent.startUtc,
+            (payload['busyCalendars'] as List).cast<String>().toSet());
+      } else if (payload['busyBlock'] != true) {
+        await _reconcileBusy(saved.id, saved,
+            targets: (payload['busyCalendars'] as List?)?.cast<String>().toSet(),
+            following: payload['busyFollowing'] == true);
+      }
     }
     await removeOutbox(item.id);
   });
@@ -510,10 +555,42 @@ class EventRepository {
         OutboxCompanion(retryCount: Value(retry)),
       );
 
-  /// Сбрасывает счётчик попыток у ВСЕХ заданий Outbox — вызывается при РУЧНОМ
-  /// синке, чтобы задания, «сгоревшие» из-за временной проблемы (протухший
-  /// пароль и т.п.), получили новый шанс после её устранения. Фоновый синк это
-  /// НЕ делает — иначе он бы вечно долбил заведомо битые задания.
-  Future<void> resetOutboxRetries() =>
-      _db.update(_db.outbox).write(const OutboxCompanion(retryCount: Value(0)));
+  static const retryLimit = 5;
+
+  // Persist only a numeric status. Exception strings can include URLs,
+  // headers and event data and do not belong in a health notification.
+  Future<void> recordWriteFailure(int id, int retries, int? status) =>
+      _db.writeTransaction(() async {
+        await bumpRetry(id, retries);
+        await _db.customStatement(
+          'INSERT OR REPLACE INTO outbox_health(item_id, http_status, checked_ms) '
+          'SELECT id, ?, ? FROM outbox WHERE id = ?',
+          [status, DateTime.now().millisecondsSinceEpoch, id],
+        );
+      });
+
+  // An exhausted RSVP can only be verified, never replayed automatically.
+  // A missing resource must not trigger thousands of identical probes.
+  Future<int?> recentMissingResource(int id) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final result = await _db.customSelect(
+      'SELECT http_status FROM outbox_health WHERE item_id = ? '
+      'AND http_status IN (404,410) AND checked_ms BETWEEN ? AND ?',
+      variables: [
+        Variable.withInt(id),
+        Variable.withInt(now - const Duration(hours: 6).inMilliseconds),
+        Variable.withInt(now),
+      ],
+    ).getSingleOrNull();
+    return result?.read<int>('http_status');
+  }
+
+  /// Never replay a missing resource as a side effect of a global refresh.
+  Future<void> resetOutboxRetries() async {
+    await _db.customUpdate(
+      'UPDATE outbox SET retry_count = 0 WHERE retry_count > 0 AND id NOT IN '
+      '(SELECT item_id FROM outbox_health WHERE http_status IN (404,410))',
+      updates: {_db.outbox},
+    );
+  }
 }

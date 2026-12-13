@@ -5,6 +5,9 @@ import 'package:calenfi/data/repositories/event_repository.dart';
 import 'package:calenfi/data/repositories/account_repository.dart';
 import 'package:calenfi/data/repositories/notes_repository.dart';
 import 'package:calenfi/domain/models/account.dart';
+import 'package:calenfi/domain/models/attendee.dart';
+import 'package:calenfi/features/event_editor/guest_changes.dart';
+import 'package:calenfi/features/event_editor/busy_picker.dart';
 import 'package:calenfi/domain/models/calendar.dart';
 import 'package:calenfi/domain/models/calendar_event.dart';
 import 'package:calenfi/domain/models/conference.dart';
@@ -34,15 +37,19 @@ class _Notes extends Fake implements NotesRepository {
 class _Pending extends PendingEditsNotifier {
   _Pending() : super(_Events(), _Sync());
   CalendarEvent? event;
+  Set<String>? targets;
   @override
   Future<void> stage(
     CalendarEvent updated,
     Duration delay, {
     String op = 'update',
     CalendarEvent? original,
+    Set<String>? busyCalendars,
+    bool busyFollowing = false,
     RecurrenceScope scope = RecurrenceScope.thisOnly,
   }) async {
     event = updated;
+    targets = busyCalendars;
   }
 }
 
@@ -115,9 +122,13 @@ void main() {
     await tester.tap(find.text('Meet · g@example.test').last);
     await tester.pumpAndSettle();
     Map<String, String> reload() {
-      final container = ProviderContainer(overrides: [
-        conferenceDefaultsProvider.overrideWith((_) => ConferenceDefaults(file)),
-      ]);
+      final container = ProviderContainer(
+        overrides: [
+          conferenceDefaultsProvider.overrideWith(
+            (_) => ConferenceDefaults(file),
+          ),
+        ],
+      );
       try {
         return container.read(conferenceDefaultsProvider);
       } finally {
@@ -150,6 +161,7 @@ void main() {
           ),
           notesRepositoryProvider.overrideWithValue(_Notes()),
           pendingEditsProvider.overrideWith((_) => pending),
+          busySelectionProvider.overrideWith((ref, id) async => <String>{}),
         ],
         child: MaterialApp(
           locale: const Locale('ru'),
@@ -162,6 +174,74 @@ void main() {
     await tester.pumpAndSettle();
     return pending;
   }
+
+  testWidgets('a guest reviews the proposal instead of staging a rename', (
+    tester,
+  ) async {
+    final e = CalendarEvent(
+      id: 'y:invite',
+      calendarId: 'c2',
+      title: 'Meeting & team',
+      description: 'private details',
+      myResponse: ResponseStatus.accepted,
+      startUtc: DateTime.utc(2026, 12, 17, 10).toLocal(),
+      endUtc: DateTime.utc(2026, 12, 17, 11).toLocal(),
+      source: const EventSource(accountId: 'y', calendarId: 'c2'),
+      attendees: const [
+        Attendee(email: 'host@example.test', isOrganizer: true),
+        Attendee(email: 'y@example.test'),
+      ],
+    );
+    final pending = await pump(tester, existing: e);
+    final l = L10n.of(tester.element(find.byType(EventEditorScreen)));
+    expect(find.text(l.guestChangeHint), findsOneWidget);
+    expect(calMenu, findsNothing);
+    await tester.enterText(find.byType(TextField).first, 'Renamed');
+    await tester.tap(find.text(l.edDone));
+    await tester.pumpAndSettle();
+    expect(find.text(l.guestCompose), findsOneWidget);
+    expect(find.text(l.guestAddOnly), findsNothing);
+    expect(pending.event, isNull);
+    final changes = GuestChanges(
+      e,
+      e.copyWith(title: 'Other &bcc=x', startUtc: e.startUtc.toUtc()),
+    );
+    expect(changes.rescheduled, isFalse);
+    final draft = changes.draft('host@example.test', l, {'new@example.test'})!;
+    expect(draft.queryParameters.keys, unorderedEquals(['subject', 'body']));
+    expect(draft.queryParameters['body'], contains('new@example.test'));
+    expect(draft.queryParameters['body'], isNot(contains('private details')));
+    expect(changes.draft('host@example.test?bcc=x', l, {}), isNull);
+    await tester.tap(find.text(l.detCancel));
+    await tester.pumpAndSettle();
+    expect(pending.event, isNull);
+  });
+
+  testWidgets(
+    'busy dropdown keeps source and sends only the selected destination',
+    (tester) async {
+      final pending = await pump(tester);
+      final picker = find.byKey(const ValueKey('busy-calendars'));
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      final dest = find.byKey(const ValueKey('busy-target-c2'));
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.byKey(const ValueKey('busy-target-c1')),
+            )
+            .onChanged,
+        isNull,
+      );
+      await tester.ensureVisible(dest);
+      await tester.tap(dest);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Готово'));
+      await tester.pumpAndSettle();
+      expect(pending.targets, {'c2'});
+      expect(pending.event!.calendarId, 'c1');
+    },
+  );
 
   testWidgets(
     'new calendar loads its persisted host; explicit link survives switching',

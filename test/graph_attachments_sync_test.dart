@@ -10,6 +10,7 @@ import 'package:calenfi/data/providers/calendar/graph/graph_provider.dart';
 import 'package:calenfi/data/providers/calendar/graph/graph_token.dart';
 import 'package:calenfi/domain/models/account.dart';
 import 'package:calenfi/domain/models/calendar.dart';
+import 'package:calenfi/domain/models/calendar_event.dart';
 import 'package:calenfi/domain/models/enums.dart';
 import 'package:calenfi/domain/providers/calendar_provider.dart';
 import 'package:dio/dio.dart';
@@ -21,6 +22,7 @@ class _FakeGraph implements HttpClientAdapter {
   final attachmentRequests = <String>[];
   int inFlight = 0;
   int maxInFlight = 0;
+  RequestOptions? created;
 
   /// Событие, у которого список вложений «не отдаётся» (403).
   String? forbidden;
@@ -29,6 +31,10 @@ class _FakeGraph implements HttpClientAdapter {
   Future<ResponseBody> fetch(RequestOptions options,
       Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
     final path = options.uri.path;
+    if (options.method == 'POST') {
+      created = options;
+      return _json({'id':'created',...options.data as Map<String,dynamic>});
+    }
     if (path.endsWith('/attachments')) {
       final id = path.split('/')[path.split('/').length - 2];
       attachmentRequests.add(id);
@@ -106,6 +112,26 @@ void main() {
       ),
       dio: dio,
     );
+  });
+
+  test('all-day busy Thursday in the chosen calendar has no invitees', () async {
+    final block = CalendarEvent(
+      id:'test',calendarId:cal.id,title:'Занят',
+      startUtc:DateTime.utc(2026,12,17),endUtc:DateTime.utc(2026,12,18),
+      allDay:true,visibility:EventVisibility.private,recurrenceRule:'FREQ=WEEKLY;BYDAY=TH',
+      source:const EventSource(accountId:'acc-work',calendarId:'acc-work|cal-1'),
+    );
+    await provider.createEvent(acc,cal,block);
+    final req = graph.created!;
+    expect(req.uri.path,endsWith('/me/calendars/cal-1/events'));
+    expect(req.data['attendees'],isEmpty);
+    expect(req.data['isReminderOn'],false);
+    expect(req.data['sensitivity'],'private');
+    expect(req.data['showAs'],'busy');
+    expect(req.data['start']['dateTime'],startsWith('2026-12-17T00:00'));
+    expect(req.data['end']['dateTime'],startsWith('2026-12-18T00:00'));
+    expect(req.data['recurrence']['pattern']['daysOfWeek'],['thursday']);
+    expect(req.data['recurrence']['range']['startDate'],'2026-12-17');
   });
 
   test('серия с файлом: один запрос на серию, а не на каждое вхождение',

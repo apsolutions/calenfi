@@ -107,13 +107,13 @@ class AccountRepository {
       (_db.update(_db.accounts)..where((a) => a.id.equals(id)))
           .write(AccountsCompanion(refreshJson: Value(_encodeRefresh(p))));
 
-  /// Успешный синк: статус ok, обновляем lastSync, чистим ошибку.
-  Future<void> recordSyncSuccess(String id, DateTime when) =>
+  /// Последняя полная загрузка календарей независимо от исходящей очереди.
+  Future<void> recordSyncSuccess(String id, DateTime when, {String? pushError}) =>
       (_db.update(_db.accounts)..where((a) => a.id.equals(id))).write(
           AccountsCompanion(
-              status: const Value(AccountStatus.ok),
+              status: Value(pushError == null ? AccountStatus.ok : AccountStatus.pushError),
               lastSyncUtc: Value(when),
-              lastError: const Value(null)));
+              lastError: Value(pushError)));
 
   /// Неудачный синк (после ретраев): статус ошибки + текст; lastSync НЕ трогаем.
   Future<void> recordSyncFailure(
