@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Count completed calendar downloads as fresh even if an outgoing change still needs attention. Back off read-only checks for exhausted invitation replies that return HTTP 404 or 410.
 - Verify Yandex invitation replies and calendar writes against the server. Keep local changes until confirmed.
 - Keep event details accessible above the desktop footer. Preserve meeting attachments and protect recurring edits.
-- Public packages ignore build-time OAuth client settings. Public users supply their own client details.
+- Check that public workflows do not inject private OAuth settings before packaging. Public users supply their own client details.
 
 ## [0.3.31] - 2026-12-01
 

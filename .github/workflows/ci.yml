@@ -32,10 +32,3 @@ jobs:
 
       - name: Test
         run: flutter test
-
-      - name: Check public credential isolation with synthetic values
-        run: >-
-          flutter test test/build_credentials_test.dart
-          --dart-define=CALENFI_PUBLIC_BUILD=true
-          --dart-define=GRAPH_TENANT=test-only
-          --dart-define=GOOGLE_OAUTH_CLIENT_SECRET=test-only

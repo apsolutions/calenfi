@@ -43,7 +43,7 @@ jobs:
         with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
       - run: flutter pub get
       - run: dart run build_runner build --delete-conflicting-outputs
-      - run: flutter build linux --release --dart-define=CALENFI_PUBLIC_BUILD=true
+      - run: flutter build linux --release
       - name: Package
         run: |
           cd build/linux/x64/release/bundle
@@ -61,7 +61,7 @@ jobs:
         with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
       - run: flutter pub get
       - run: dart run build_runner build --delete-conflicting-outputs
-      - run: flutter build windows --release --dart-define=CALENFI_PUBLIC_BUILD=true
+      - run: flutter build windows --release
       - name: Package
         shell: pwsh
         run: |
@@ -81,7 +81,7 @@ jobs:
       # macos/ нет в репо (Flutter генерит её только на Mac) — создаём скриптом:
       # он же патчит entitlements (сеть, Keychain, sandbox off) под нашу схему.
       - run: bash tools/setup_macos.sh
-      - run: flutter build macos --release --dart-define=CALENFI_PUBLIC_BUILD=true
+      - run: flutter build macos --release
       - name: Verify macOS bundle identity
         run: |
           app=build/macos/Build/Products/Release/calenfi.app
@@ -115,7 +115,7 @@ jobs:
       - run: dart run build_runner build --delete-conflicting-outputs
       # split-per-abi: отдельный APK на каждую архитектуру (меньше размер).
       # Подпись — debug-ключом (для release-подписи добавьте keystore в secrets).
-      - run: flutter build apk --release --split-per-abi --dart-define=CALENFI_PUBLIC_BUILD=true
+      - run: flutter build apk --release --split-per-abi
       - name: Verify release identity and network permission
         run: |
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt -print | sort -V | tail -1)"

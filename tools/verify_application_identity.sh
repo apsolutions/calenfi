@@ -5,6 +5,12 @@ readonly canonical_id='ru.apsolutions.calenfi'
 readonly canonical_org='ru.apsolutions'
 readonly canonical_repository='https://github.com/apsolutions/calenfi'
 
+# This gate runs before any release packaging. Never echo matching lines.
+if grep -Eiq -- 'dart[-_]defines?|oauth_dart_defines|oauth_clients[.]env|GRAPH_(CLIENT_ID|TENANT)|((GOOGLE|YANDEX)_OAUTH_CLIENT_(ID|SECRET))' .github/workflows/*.yml; then
+  printf 'Private build parameters are forbidden in public workflows.\n' >&2
+  exit 1
+fi
+
 require_fixed_text() {
   local file="$1"
   local text="$2"
