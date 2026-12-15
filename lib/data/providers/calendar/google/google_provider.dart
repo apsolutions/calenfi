@@ -1,4 +1,8 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../../domain/models/account.dart';
 import '../../../../domain/models/attachment.dart';
@@ -9,11 +13,14 @@ import '../../../../domain/models/conference.dart';
 import '../../../../domain/models/enums.dart';
 import '../../../../domain/providers/calendar_provider.dart';
 import '../../../../domain/providers/provider_capabilities.dart';
+import '../../../../services/conference_parser.dart';
 import 'google_token.dart';
+
+part 'google_meet.dart';
 
 /// Реальный адаптер Google Calendar (REST API v3). Переиспользует refresh-токен
 /// из tools/.tokens/ (dev). `singleEvents=true` разворачивает повторы на сервере.
-class GoogleProvider implements CalendarProvider {
+class GoogleProvider implements DraftCalendarProvider {
   GoogleProvider({required this.account, required this.token, Dio? dio})
       : _dio = dio ?? Dio() {
     _dio.options
@@ -116,15 +123,11 @@ class GoogleProvider implements CalendarProvider {
 
   @override
   Future<CalendarEvent> createEvent(
-      Account acc, Calendar cal, CalendarEvent e) async {
-    // Нативный Meet — только для «ожидающей» конференции; готовая (кросс-аккаунт)
-    // уже встроена в описание, второй раз не заводим.
-    final wantsMeet =
-        e.conference?.type == ConferenceType.meet && !e.conference!.isReady;
+      Account acc, Calendar cal, CalendarEvent e, {DraftCallback? onDraft}) async {
+    if (_needsConfirmation(e)) return _createConference(acc, cal, e, onDraft);
     final resp = await _dio.post(
       '$_base/calendars/${Uri.encodeComponent(_calId(cal))}/events',
-      queryParameters: {if (wantsMeet) 'conferenceDataVersion': '1'},
-      data: _toGoogle(e, withMeet: wantsMeet),
+      data: _toGoogle(e),
       options: await _opts(contentType: Headers.jsonContentType),
     );
     final created = _toEvent(acc, cal, resp.data as Map<String, dynamic>);
@@ -154,6 +157,10 @@ class GoogleProvider implements CalendarProvider {
         instanceId: instanceId,
         originalStartUtc: originalStartUtc,
       );
+    }
+    if (_needsConfirmation(e)) {
+      if (instanceId == null) throw StateError('Google: нет ID события');
+      return _updateConference(e, calId, instanceId, _toGoogle(e), e.source.etag);
     }
     final response = await _dio.patch(
       '$_base/calendars/$calId/events/$instanceId',
@@ -210,6 +217,9 @@ class GoogleProvider implements CalendarProvider {
     // рассылает приглашения по факту записи поля, а переносу времени такая
     // рассылка не нужна.
     if (_sameAttendees(master['attendees'], e)) payload.remove('attendees');
+    if (_needsConfirmation(e)) {
+      return _updateConference(e, calId, masterId, payload, master['etag'], series: true);
+    }
 
     await _dio.patch(
       '$_base/calendars/$calId/events/$masterId',
@@ -364,9 +374,9 @@ class GoogleProvider implements CalendarProvider {
     }
 
     Conference? conf;
-    final hangout = e['hangoutLink'] as String?;
+    final hangout = _meetLink(e);
     if (hangout != null) {
-      conf = Conference(type: ConferenceType.meet, joinUrl: hangout);
+      conf = Conference(type: ConferenceType.meet, joinUrl: hangout, accountId: acc.id);
     }
 
     final status = switch (e['status']) {

@@ -20,6 +20,40 @@ Conference? pastedTelemost(String value) {
   return Conference(type: ConferenceType.telemost, joinUrl: text);
 }
 
+/// Only used for a provider's response to a create request. Never treat a
+/// generic URL, a link in free text or a different service as confirmation.
+String? confirmedJoinUrl(ConferenceType service, Object? value) {
+  if (value is! String) return null;
+  final text = value.trim();
+  final uri = Uri.tryParse(text);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.hasPort ||
+      uri.userInfo.isNotEmpty ||
+      RegExp(r'[\s"<>]').hasMatch(text)) {
+    return null;
+  }
+  final ok = switch (service) {
+    ConferenceType.meet =>
+      uri.host == 'meet.google.com' &&
+          RegExp(r'^/[a-z]{3}-[a-z]{4}-[a-z]{3}/?$').hasMatch(uri.path),
+    ConferenceType.telemost => pastedTelemost(text) != null,
+    ConferenceType.zoom =>
+      (uri.host == 'zoom.us' || uri.host.endsWith('.zoom.us')) &&
+          RegExp(r'^/j/[0-9]+/?$').hasMatch(uri.path),
+    ConferenceType.teams =>
+      const {
+            'teams.microsoft.com',
+            'teams.microsoft.us',
+            'teams.live.com',
+            'teams.cloud.microsoft',
+          }.contains(uri.host) &&
+          RegExp(r'^/(l/meetup-join|meet)/[^/\s]+').hasMatch(uri.path),
+    ConferenceType.unknown => false,
+  };
+  return ok ? text : null;
+}
+
 /// Распознавание видеоссылок в событии (FR-M1).
 ///
 /// Сканирует произвольный текст (location + description + conferenceData) и
@@ -29,9 +63,11 @@ class ConferenceParser {
 
   /// Удобный вход: склеивает поля события и парсит.
   Conference? detect({String? location, String? description, String? rawUrl}) {
-    final text = [rawUrl, location, description]
-        .where((s) => s != null && s.isNotEmpty)
-        .join('\n');
+    final text = [
+      rawUrl,
+      location,
+      description,
+    ].where((s) => s != null && s.isNotEmpty).join('\n');
     return parse(text);
   }
 
@@ -74,25 +110,33 @@ class ConferenceParser {
   static final List<_Matcher> _matchers = [
     _Matcher(
       ConferenceType.zoom,
-      RegExp(r'https?://[\w.-]*zoom\.us/j/(\d+)[^\s"<>]*', caseSensitive: false),
+      RegExp(
+        r'https?://[\w.-]*zoom\.us/j/(\d+)[^\s"<>]*',
+        caseSensitive: false,
+      ),
       idGroup: 1,
     ),
     _Matcher(
       ConferenceType.teams,
       RegExp(
-          r'https?://teams\.(?:microsoft|live)\.com/l/meetup-join/[^\s"<>]+|https?://teams\.live\.com/meet/[^\s"<>]+',
-          caseSensitive: false),
+        r'https?://teams\.(?:microsoft\.com|microsoft\.us|live\.com)/(?:l/meetup-join|meet)/[^\s"<>]+',
+        caseSensitive: false,
+      ),
     ),
     _Matcher(
       ConferenceType.meet,
-      RegExp(r'https?://meet\.google\.com/([a-z]{3}-[a-z]{4}-[a-z]{3})',
-          caseSensitive: false),
+      RegExp(
+        r'https?://meet\.google\.com/([a-z]{3}-[a-z]{4}-[a-z]{3})',
+        caseSensitive: false,
+      ),
       idGroup: 1,
     ),
     _Matcher(
       ConferenceType.telemost,
-      RegExp(r'https?://telemost\.(?:360\.)?yandex\.ru/[^\s"<>]+',
-          caseSensitive: false),
+      RegExp(
+        r'https?://telemost\.(?:360\.)?yandex\.ru/[^\s"<>]+',
+        caseSensitive: false,
+      ),
     ),
     // Прочие сервисы видеосвязи (КТalk, СберJazz, Dion, TrueConf, VideoMost,
     // Webinar, Pruffme, МТС Link, Контур.Толк и т.п.). Распознаём как встречу,
@@ -100,8 +144,9 @@ class ConferenceParser {
     _Matcher(
       ConferenceType.unknown,
       RegExp(
-          r'https?://[\w.-]*(?:ktalk\.ru|talk\.contour\.ru|jazz\.sber\.ru|salutejazz\.ru|dion\.vc|trueconf\.[\w.]+|videomost\.com|webinar\.ru|pruffme\.com|mts-link\.ru|vinteo\.com|contact\.mail\.ru|meet\.[\w.-]+)/[^\s"<>]+',
-          caseSensitive: false),
+        r'https?://[\w.-]*(?:ktalk\.ru|talk\.contour\.ru|jazz\.sber\.ru|salutejazz\.ru|dion\.vc|trueconf\.[\w.]+|videomost\.com|webinar\.ru|pruffme\.com|mts-link\.ru|vinteo\.com|contact\.mail\.ru|meet\.[\w.-]+)/[^\s"<>]+',
+        caseSensitive: false,
+      ),
     ),
   ];
 }

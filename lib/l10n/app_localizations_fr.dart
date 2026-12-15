@@ -970,5 +970,23 @@ class L10nFr extends L10n {
       'Modification non envoyée. Elle est enregistrée sur cet appareil ; consultez l’état du compte pour les détails.';
 
   @override
+  String detMeetingUnconfirmed(Object label) {
+    return '$label : lien de réunion pas encore confirmé';
+  }
+
+  @override
+  String detMeetingConfirmed(Object label) {
+    return '$label : lien de réunion confirmé';
+  }
+
+  @override
+  String get calRefreshFinished => 'Vérification terminée';
+
+  @override
+  String edAddConference(Object label) {
+    return 'Ajouter $label';
+  }
+
+  @override
   String get detWriteConfirmed => 'Synchronisé avec le serveur';
 }

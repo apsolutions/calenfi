@@ -9,6 +9,7 @@ import '../../app/providers.dart';
 import '../../app/window_class.dart';
 import '../../l10n/app_localizations.dart';
 import '../../domain/models/calendar_event.dart';
+import '../../domain/models/conference.dart';
 import '../../domain/models/merged_event.dart';
 import '../event_editor/event_editor_screen.dart';
 import '../settings/settings_screen.dart';
@@ -487,6 +488,19 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(meetingNoticeProvider, (_, notice) {
+      if (notice == null) return;
+      final l = L10n.of(context);
+      final service = conferenceLabel(notice.event.conference!.type);
+      final message = notice.confirmed
+          ? l.detMeetingConfirmed(service)
+          : l.detMeetingUnconfirmed(service);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 7),
+        content: Text('$message\n${notice.event.title}', maxLines: 3,
+            overflow: TextOverflow.ellipsis),
+      ));
+    });
     final mode = ref.watch(viewModeProvider);
     final width = MediaQuery.sizeOf(context).width;
     final compact = width < kMediumMinWidth;
@@ -661,7 +675,7 @@ class _SyncStatus extends ConsumerWidget {
         await ref.read(syncTriggerProvider)();
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(L10n.of(context).calSynced)));
+              SnackBar(content: Text(L10n.of(context).calRefreshFinished)));
         }
       },
       child: Padding(

@@ -18,6 +18,7 @@ import '../data/notes/notes_sync.dart';
 import '../data/repositories/notes_repository.dart';
 import '../domain/models/account.dart';
 import '../domain/models/calendar.dart';
+import '../domain/models/calendar_event.dart';
 import '../services/diag_log.dart';
 import '../sync/sync_engine.dart';
 import '../sync/predictive_wake.dart';
@@ -76,9 +77,17 @@ final syncUsageRepositoryProvider = Provider<SyncUsageRepository>((ref) {
   return SyncUsageRepository(ref.watch(databaseProvider));
 });
 
+final meetingNoticeProvider = StateProvider<({CalendarEvent event, bool confirmed})?>((ref) => null);
+
 final syncEngineProvider = Provider<SyncEngine>((ref) {
   final ownership = PlatformAccountLock();
+  final notices = ref.watch(meetingNoticeProvider.notifier);
+  var disposed = false;
+  ref.onDispose(() => disposed = true);
   final engine = SyncEngine(
+    onMeetingResult: (event, confirmed) {
+      if (!disposed) notices.state = (event: event, confirmed: confirmed);
+    },
     registry: ref.watch(providerRegistryProvider),
     accounts: ref.watch(accountRepositoryProvider),
     events: ref.watch(eventRepositoryProvider),

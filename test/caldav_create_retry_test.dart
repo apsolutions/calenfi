@@ -96,9 +96,10 @@ class _RetryCalDavProvider extends CalDavProvider {
   Future<CalendarEvent> createEvent(
     Account acc,
     Calendar cal,
-    CalendarEvent event,
-  ) async {
-    final created = await super.createEvent(acc, cal, event);
+    CalendarEvent event, {
+    DraftCallback? onDraft,
+  }) async {
+    final created = await super.createEvent(acc, cal, event, onDraft: onDraft);
     remote = created;
     return created;
   }

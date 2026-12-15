@@ -8,6 +8,7 @@ import 'package:calenfi/data/local/db/database.dart';
 import 'package:calenfi/data/repositories/event_repository.dart';
 import 'package:calenfi/data/secure/credential_source.dart';
 import 'package:calenfi/domain/models/account.dart';
+import 'package:calenfi/domain/models/attendee.dart';
 import 'package:calenfi/domain/models/calendar.dart';
 import 'package:calenfi/domain/models/calendar_event.dart';
 import 'package:calenfi/domain/models/conference.dart';
@@ -26,6 +27,8 @@ class _Request {
 }
 
 class _RecordingAdapter implements HttpClientAdapter {
+  _RecordingAdapter({this.link = 'https://telemost.yandex.ru/j/10000000000001'});
+  final String? link;
   final requests = <_Request>[];
   String stored = "";
 
@@ -43,9 +46,14 @@ class _RecordingAdapter implements HttpClientAdapter {
     }
     requests.add(_Request(options.method, utf8.decode(bytes)));
     if (options.method == 'PUT') stored = utf8.decode(bytes);
+    if (link != null && stored.contains('X-TELEMOST-REQUIRED:TRUE') &&
+        !stored.contains('X-TELEMOST-CONFERENCE:')) {
+      stored = stored.replaceFirst('END:VEVENT','X-TELEMOST-CONFERENCE:$link\nEND:VEVENT');
+    }
     return ResponseBody.fromString(
       options.method == 'GET' ? stored : '',
       options.method == 'PUT' ? 201 : 200,
+      headers: {'etag': ['"version"']},
     );
   }
 
@@ -250,6 +258,44 @@ void main() {
     },
   );
 
+  for (final url in [null, 'https://telemost.yandex.ru.evil.test/j/123',
+                     'https://telemost.yandex.ru/j/123']) {
+    test('Telemost invitations wait for provider confirmation: $url', () async {
+      final adapter = _RecordingAdapter(link: url);
+      final provider = CalDavProvider(account: _yandex, password:'test', dio:_dio(adapter));
+      final e = _event(calendar: _yandexCalendar,
+          description:'https://telemost.yandex.ru/j/old',
+          conference:const Conference.pending(ConferenceType.telemost,accountId:'acc-yandex'))
+          .copyWith(attendees:const [Attendee(email:'guest@example.com')]);
+      final write = provider.createEvent(_yandex,_yandexCalendar,e);
+      if (url == null || url.contains('evil')) {
+        await expectLater(write,throwsStateError);
+        expect(adapter.requests.map((r)=>r.method),['PUT','GET']);
+      } else {
+        expect((await write).conference?.joinUrl,url);
+        expect(adapter.requests.map((r)=>r.method),['PUT','GET','PUT','GET']);
+        expect(adapter.requests[2].body,contains('guest@example.com'));
+        expect(adapter.requests[2].body,contains(url));
+      }
+      expect(adapter.requests.first.body,isNot(contains('guest@example.com')));
+    });
+  }
+
+  test('An edit adds guests only after Yandex confirms the room', () async {
+    final adapter = _RecordingAdapter();
+    final provider = CalDavProvider(account: _yandex,password: 'test',dio:_dio(adapter));
+    final e = _event(calendar:_yandexCalendar,
+        conference:const Conference.pending(ConferenceType.telemost,accountId:'acc-yandex'))
+        .copyWith(attendees:const [Attendee(email:'guest@example.com')]);
+    adapter.stored = 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:local-uid\nSUMMARY:Встреча\n'
+        'DTSTART:20300101T100000Z\nDTEND:20300101T110000Z\nEND:VEVENT\nEND:VCALENDAR';
+    final result=await provider.updateEvent(_yandex,e);
+    expect(result.conference?.readyUrl,adapter.link);
+    expect(adapter.requests.map((r)=>r.method),['GET','PUT','GET','PUT','GET']);
+    expect(adapter.requests[1].body,isNot(contains('guest@example.com')));
+    expect(adapter.requests[3].body,contains('guest@example.com'));
+  });
+
   test('Yandex create emits X-TELEMOST-REQUIRED', () async {
     final adapter = _RecordingAdapter();
     final provider = CalDavProvider(
@@ -270,7 +316,7 @@ void main() {
       ),
     );
 
-    expect(adapter.requests, hasLength(1));
+    expect(adapter.requests.map((r) => r.method), ['PUT', 'GET']);
     expect(
       adapter.requests.where((r) => r.method == 'PUT').single.method,
       'PUT',

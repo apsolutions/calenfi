@@ -560,7 +560,21 @@ Future<Map<String, dynamic>> _pushJob(EventRepository events,
           ev = await provisioner.ensure(ev,
               target: acc,
               allAccounts: await accounts.allAccounts(),
-              events: events);
+              events: events, job: item.id);
+        }
+        if (e.conference?.isReady == false) {
+          var sent = e;
+          final created = provider is DraftCalendarProvider
+              ? await provider.createEvent(acc, cal, ev,
+                  onDraft: (draft) async {
+                    await events.rememberDraft(e.id, draft);
+                    sent = e.withLocalId(draft.id);
+                  })
+              : await provider.createEvent(acc, cal, ev);
+          provisioner.verifyWrite(e, created);
+          await events.acknowledgeWrite(
+              item, sent, created);
+          return const {'pushed': true};
         }
         final created = await provider.createEvent(acc, cal, ev);
         final saved = (ev.conference?.isReady ?? false)
@@ -577,9 +591,18 @@ Future<Map<String, dynamic>> _pushJob(EventRepository events,
           await events.putLocalClean(saved);
         }
       case 'update':
-        final updated = await provider.updateEvent(acc, e,
+        final outgoing = e.conference?.isReady == false
+            ? await provisioner.ensure(e, target: acc, job: item.id,
+                allAccounts: await accounts.allAccounts(), events: events)
+            : e;
+        final updated = await provider.updateEvent(acc, outgoing,
             scope: scope,
             originalStartUtc: _jobEpochUtc(item.payloadJson, 'origStart'));
+        if (e.conference?.isReady == false) {
+          provisioner.verifyWrite(e, updated);
+          await events.acknowledgeWrite(item, e, updated);
+          return const {'pushed': true};
+        }
         if (updated.id != e.id) {
           await events.rekeyLocalDirtyAndOutbox(e.id, updated);
         } else {

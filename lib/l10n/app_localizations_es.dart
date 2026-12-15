@@ -965,5 +965,23 @@ class L10nEs extends L10n {
       'Cambio no enviado. Está guardado en este dispositivo; consulta el estado de la cuenta para más detalles.';
 
   @override
+  String detMeetingUnconfirmed(Object label) {
+    return '$label: enlace aún sin confirmar';
+  }
+
+  @override
+  String detMeetingConfirmed(Object label) {
+    return '$label: enlace confirmado';
+  }
+
+  @override
+  String get calRefreshFinished => 'Comprobación finalizada';
+
+  @override
+  String edAddConference(Object label) {
+    return 'Añadir $label';
+  }
+
+  @override
   String get detWriteConfirmed => 'Sincronizado con el servidor';
 }

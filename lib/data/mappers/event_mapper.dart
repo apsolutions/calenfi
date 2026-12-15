@@ -28,7 +28,7 @@ class EventMapper {
     // explicitly attached by the organizer. Prefer the Calenfi invitation line.
     const prefix = 'Подключиться (Telemost): ';
     final body = r.description ?? '';
-    final attached = body.startsWith(prefix)
+    final attached = stored?.isReady != false && body.startsWith(prefix)
         ? pastedTelemost(body.substring(prefix.length).split(RegExp(r'\s')).first)
         : null;
     final conference = (attached?.joinUrl != stored?.joinUrl ? attached : null) ??

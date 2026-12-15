@@ -36,13 +36,21 @@ void showEventDetails(BuildContext context, MergedEvent event) {
   );
 }
 
+final pendingConferenceEventProvider = StreamProvider.autoDispose
+    .family<CalendarEvent?, String>(
+      (ref, id) => ref.watch(eventRepositoryProvider).watchByReference(id),
+    );
+
 class _EventDetails extends ConsumerWidget {
   const _EventDetails({required this.event});
   final MergedEvent event;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final e = event.primary;
+    final initial = event.primary;
+    final e = initial.conference?.isReady == false
+        ? ref.watch(pendingConferenceEventProvider(initial.id)).valueOrNull ?? initial
+        : initial;
     final guest = guestAccount(ref, e);
     final l10n = L10n.of(context);
     final calInfo = ref.watch(calendarInfoProvider);
@@ -51,7 +59,8 @@ class _EventDetails extends ConsumerWidget {
     // Ссылка на созвон: из распознанной конференции либо, если её нет, —
     // найденная онлайн-ссылка в месте/описании (чтобы копирование работало
     // и когда провайдер не разобрал конференцию, напр. на некоторых событиях).
-    final meetingUrl = e.conference?.joinUrl ?? _detectMeetingUrl(e);
+    final awaitingLink = e.conference?.isReady == false;
+    final meetingUrl = awaitingLink ? null : e.conference?.readyUrl ?? _detectMeetingUrl(e);
     final meetingType = e.conference?.type ??
         (meetingUrl != null ? _guessConfType(meetingUrl) : ConferenceType.unknown);
     // Форматирование по активной локали (intl).
@@ -122,6 +131,9 @@ class _EventDetails extends ConsumerWidget {
             if (!event.isMerged) _calendarRow(l10n, calInfo[e.calendarId]),
 
             // видеовстреча (FR-M2)
+            if (awaitingLink)
+              _row(Icons.videocam_outlined,
+                  l10n.detMeetingUnconfirmed(_confLabel(l10n, meetingType))),
             if (meetingUrl != null) ...[
               const SizedBox(height: 12),
               _MeetingJoinRow(
@@ -490,7 +502,7 @@ Widget _locationRow(CalendarEvent e) {
 
   // Плейсхолдер онлайн-встречи ("Microsoft Teams Meeting") или ссылка, равная
   // join-url созвона — не дублируем: её закрывает кнопка «Присоединиться».
-  final joinUrl = e.conference?.joinUrl ?? _detectMeetingUrl(e);
+  final joinUrl = e.conference?.readyUrl ?? _detectMeetingUrl(e);
   if (joinUrl != null &&
       (online || (url != null && url == joinUrl))) {
     return const SizedBox.shrink();

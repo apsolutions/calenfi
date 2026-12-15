@@ -19,6 +19,7 @@ import '../../../../domain/models/enums.dart';
 import '../../../../domain/providers/calendar_provider.dart';
 import '../../../../domain/providers/provider_capabilities.dart';
 import '../../../../domain/providers/yandex_caldav.dart';
+import '../../../../services/conference_parser.dart';
 import '../../../../services/diag_log.dart';
 import 'ics.dart';
 
@@ -108,7 +109,7 @@ class _RawVEvent {
 /// Параметры host/port/principal — из [Account.config] (FR-A3).
 class CalDavProvider
     implements
-        CalendarProvider,
+        DraftCalendarProvider,
         GuestInvitationWriter,
         InvitationResponseValidator,
         InviteResponseVerifier {
@@ -521,15 +522,18 @@ class CalDavProvider
   Future<CalendarEvent> createEvent(
     Account acc,
     Calendar cal,
-    CalendarEvent e,
-  ) async {
+    CalendarEvent e, {
+    DraftCallback? onDraft,
+  }) async {
     final uid = _uidOf(acc, cal, e);
     final href = _resourceHref(cal, e, uid);
+    final verify = _needsLink(e);
+    final draft = verify ? e.copyWith(attendees: const []) : e;
     late Response<dynamic> response;
     try {
       response = await _dio.requestUri(
         Uri.parse(_url(href)),
-        data: _toIcs(e, uid),
+        data: _toIcs(draft, uid),
         options: _requestOptions(
           'PUT',
           headers: {
@@ -558,7 +562,7 @@ class CalDavProvider
       response = existing;
     }
     // запоминаем href ресурса, чтобы update/delete били точно в него
-    return e
+    final created = e
         .withLocalId(_eventId(acc, cal, uid, e.recurrenceId))
         .copyWith(
           source: EventSource(
@@ -568,6 +572,55 @@ class CalDavProvider
             etag: response.headers.value('etag')?.trim() ?? e.source.etag,
           ),
         );
+    if (!verify) return created;
+    await onDraft?.call(created);
+    return _confirmCreated(acc, created, uid, href);
+  }
+
+  bool _needsLink(CalendarEvent event) =>
+      event.conference is ProvisionedConference ||
+      (event.conference?.type == ConferenceType.telemost &&
+          event.conference?.accountId == account.id &&
+          !event.conference!.isReady && isYandexCalDavAccount(account));
+
+  Conference _verifiedLink(Conference room, VEvent actual) {
+    if (room is ProvisionedConference) {
+      room.verifyBody(actual.description);
+      return room;
+    }
+    final url = confirmedJoinUrl(ConferenceType.telemost, actual.telemostConferenceUrl);
+    if (url == null || actual.status == 'CANCELLED') {
+      throw StateError('Телемост: Яндекс не подтвердил ссылку на встречу');
+    }
+    return Conference(type: ConferenceType.telemost, joinUrl: url,
+        meetingId: Uri.parse(url).pathSegments.where((p) => p.isNotEmpty).last,
+        accountId: account.id);
+  }
+
+  Future<CalendarEvent> _confirmCreated(
+      Account acc, CalendarEvent draft, String uid, String href) async {
+    final stored = await _dio.requestUri(Uri.parse(_url(href)),
+        options: _requestOptions('GET', headers: {'Cache-Control': 'no-cache'}));
+    final saved = parseIcs(stored.data.toString()).singleWhere(
+        (v) => v.uid.trim() == uid && v.recurrenceIdUtc == null);
+    if (saved.status == 'CANCELLED' || saved.summary != draft.title ||
+        saved.startUtc != draft.startUtc || saved.endUtc != draft.endUtc) {
+      throw StateError('CalDAV: сохранено другое событие');
+    }
+    final room = _verifiedLink(draft.conference!, saved);
+    final etag = stored.headers.value('etag')?.trim() ?? draft.source.etag;
+    final confirmed = draft.copyWith(conference: room,
+        source: draft.source.copyWith(etag: etag));
+    final organizer = (saved.organizerEmail ?? acc.email).trim().toLowerCase();
+    final guests = {for (final a in saved.attendees) a.email.trim().toLowerCase()}
+        ..remove(organizer);
+    final wanted = {for (final a in draft.attendees)
+        if (!a.isOrganizer) a.email.trim().toLowerCase()}..remove(organizer);
+    if (const SetEquality<String>().equals(guests, wanted)) return confirmed;
+    if (guests.isNotEmpty || etag == null || etag.isEmpty) {
+      throw StateError('CalDAV: нельзя безопасно добавить участников');
+    }
+    return updateEvent(acc, confirmed);
   }
 
   @override
@@ -580,6 +633,10 @@ class CalDavProvider
     final cal = _calOf(e);
     final uid = _uidOf(acc, cal, e);
     final href = _resourceHref(cal, e, uid);
+    if (_needsLink(e) && !e.conference!.isReady &&
+        e.attendees.any((a) => !a.isOrganizer)) {
+      e = await _prepareTelemost(acc, cal, e, href, uid, scope);
+    }
     var body = _toIcs(e, uid);
     var etag = e.source.etag?.trim();
 
@@ -624,6 +681,10 @@ class CalDavProvider
       options: _requestOptions('GET', headers: {'Cache-Control': 'no-cache'}),
     );
     final actual = parseIcs(stored.data.toString());
+    final room = e.conference;
+    final occurrence = scope == RecurrenceScope.thisOnly
+        ? int.tryParse(e.recurrenceId ?? '') : null;
+    Conference? verified;
     for (final wanted in parseIcs(body)) {
       final saved = actual
           .where(
@@ -646,7 +707,20 @@ class CalDavProvider
           'У приглашённого участника могут быть ограничены права.',
         );
       }
-      if (isYandexCalDavAccount(acc)) {
+      if (room != null && _canonicalUid(acc, cal, saved.uid) == uid &&
+          saved.recurrenceIdUtc?.millisecondsSinceEpoch == occurrence) {
+        if (_needsLink(e)) {
+          verified = _verifiedLink(room, saved);
+        } else if (room.type == ConferenceType.telemost &&
+                   room.accountId == acc.id && room.isReady) {
+          if (saved.telemostConferenceUrl != null) {
+            verified = _verifiedLink(room, saved);
+          } else {
+            ProvisionedConference(room).verifyBody(saved.description);
+          }
+        }
+      }
+      if (isYandexCalDavAccount(acc) || _needsLink(e)) {
         // Yandex may list the organizer separately or as an ATTENDEE as
         // well. Ignore that representation, ordering and RSVP changes.
         Set<String> guests(VEvent event) => {
@@ -662,9 +736,13 @@ class CalDavProvider
         }
       }
     }
+    if (_needsLink(e) && verified == null) {
+      throw StateError('CalDAV: видеовстреча не подтверждена');
+    }
     return e
         .withLocalId(_eventId(acc, cal, uid, e.recurrenceId))
         .copyWith(
+          conference: verified,
           source: EventSource(
             accountId: e.source.accountId,
             calendarId: e.calendarId,
@@ -675,6 +753,46 @@ class CalDavProvider
                 e.source.etag,
           ),
         );
+  }
+
+  /// On edits, request the room on the existing resource before exposing
+  /// any new guests. Preserve its attendees, times and recurrence exceptions.
+  Future<CalendarEvent> _prepareTelemost(Account acc, Calendar cal, CalendarEvent e,
+      String href, String uid, RecurrenceScope scope) async {
+    final path = Uri.parse(_url(href));
+    final occurrence = scope == RecurrenceScope.thisOnly
+        ? int.tryParse(e.recurrenceId ?? '') : null;
+    for (var pass = 0; pass <= 1; pass++) {
+      final response = await _dio.requestUri(path,
+          options: _requestOptions('GET',headers: {'Cache-Control':'no-cache'}));
+      final etag = response.headers.value('etag')?.trim();
+      final raw = response.data.toString();
+      final target = _rawVEvents(raw).where((v) =>
+          _canonicalUid(acc,cal,v.event.uid) == uid &&
+          v.event.recurrenceIdUtc?.millisecondsSinceEpoch == occurrence).firstOrNull;
+      if (target == null || etag == null || etag.isEmpty ||
+          target.event.status == 'CANCELLED') {
+        throw StateError('Телемост: не удалось подтвердить исходное событие');
+      }
+      if (pass == 1 || target.event.telemostConferenceUrl != null) {
+        final room = _verifiedLink(e.conference!,target.event);
+        return e.copyWith(source:e.source.copyWith(etag:etag),conference:room);
+      }
+      if (e.source.etag != null && e.source.etag != etag) {
+        throw StateError('Телемост: событие изменено другим клиентом');
+      }
+      final text = target.match.group(0)!;
+      final eol = text.contains('\r\n') ? '\r\n' : '\n';
+      final lines = _logicalPropertyBlocks(text,eol)
+        ..removeWhere((line) => _propertyName(line) == 'X-TELEMOST-REQUIRED')
+        ..insert(1,'X-TELEMOST-REQUIRED:TRUE');
+      await _dio.requestUri(path,
+          data:raw.replaceRange(target.match.start,target.match.end,lines.join(eol)),
+          options:_requestOptions('PUT',headers:{
+            'Content-Type':'text/calendar; charset=utf-8','If-Match':etag,
+          }));
+    }
+    throw StateError('Телемост: ссылка не подтверждена');
   }
 
   String _mergeRecurringUpdate(
@@ -1897,7 +2015,7 @@ class CalDavProvider
       'TENTATIVE' => EventStatus.tentative,
       _ => EventStatus.confirmed,
     };
-    final telemostUrl = v.telemostConferenceUrl?.trim();
+    final telemostUrl = confirmedJoinUrl(ConferenceType.telemost, v.telemostConferenceUrl);
     final telemostUri = telemostUrl == null ? null : Uri.tryParse(telemostUrl);
     final telemostMeetingId = telemostUri?.pathSegments
         .where((segment) => segment.isNotEmpty)

@@ -44,9 +44,19 @@ class SyncEngine {
     this.hardLimit = const Duration(minutes: 15),
     this.networkExpected,
     this.onPassFinished,
+    this._onMeetingResult,
     this.acquireAccount,
     this.releaseAccount,
   }) : _provisioner = provisioner ?? ConferenceProvisioner();
+
+  final void Function(CalendarEvent event, bool confirmed)? _onMeetingResult;
+
+  void _reportMeeting(CalendarEvent event, bool confirmed) {
+    // Notification delivery is never a reason to retry a successful write.
+    if (_onMeetingResult != null) {
+      scheduleMicrotask(() => _onMeetingResult(event, confirmed));
+    }
+  }
 
   /// Можно ли сейчас рассчитывать на сеть. null — всегда можно.
   ///
@@ -562,7 +572,7 @@ class SyncEngine {
       // Resolve the durable alias and read the row in one transaction, before
       // deciding whether an operation is orphaned or belongs to this account.
       final current = await events.getByReference(resolveEventId(item.eventId));
-      final effectiveEventId = current?.id ?? resolveEventId(item.eventId);
+      var effectiveEventId = current?.id ?? resolveEventId(item.eventId);
       if (blocked.contains(effectiveEventId)) continue;
       // Задание уже исчерпало попытки — не долбим сервер молча; ошибка уже
       // отражена в статусе аккаунта (см. catch ниже). Ждём ручного действия.
@@ -606,6 +616,7 @@ class SyncEngine {
         }
         continue;
       }
+      CalendarEvent? pendingMeeting;
       try {
         final event = current == null
             ? null
@@ -648,6 +659,7 @@ class SyncEngine {
                 }
               }
               if (cal == null) continue; // не наш календарь — не создаём
+              if (event.conference?.isReady == false) pendingMeeting = event;
               // Завести видеовстречу нужной УЗ до создания события (если выбран
               // тип и она ещё «ожидающая»). Кросс-аккаунт → реальная ссылка в теле.
               var ev = event;
@@ -657,16 +669,21 @@ class SyncEngine {
                   target: acc,
                   allAccounts: await accounts.allAccounts(),
                   events: events,
+                  job: item.id,
                 );
               }
-              final created = await provider.createEvent(acc, cal, ev);
-              // Сохранить кросс-аккаунтную конференцию, даже если провайдер
-              // календаря её не распарсил из ответа.
-              final saved = (ev.conference?.isReady ?? false)
-                  ? created.copyWith(conference: ev.conference)
-                  : created;
-              await events.acknowledgeWrite(item, event, saved);
+              final saved = provider is DraftCalendarProvider
+                  ? await provider.createEvent(acc, cal, ev, onDraft: (draft) async {
+                      await events.rememberDraft(event.id, draft);
+                      effectiveEventId = draft.id;
+                    })
+                  : await provider.createEvent(acc, cal, ev);
+              _provisioner.verifyWrite(event, saved);
+              await events.acknowledgeWrite(
+                item, event.withLocalId(effectiveEventId), saved,
+              );
               if (saved.id != event.id) aliases[event.id] = saved.id;
+              if (pendingMeeting != null) _reportMeeting(saved, true);
             }
           case 'update':
             if (event != null && event.source.accountId == acc.id) {
@@ -674,14 +691,21 @@ class SyncEngine {
               // origStart — время вхождения ДО правки, по нему адаптер сдвигает
               // серию ровно на дельту, а не переставляет её на дату вхождения.
               final scope = _readScope(item.payloadJson);
+              if (event.conference?.isReady == false) pendingMeeting = event;
+              final outgoing = event.conference?.isReady == false
+                  ? await _provisioner.ensure(event, target: acc, job: item.id,
+                      allAccounts: await accounts.allAccounts(), events: events)
+                  : event;
               final updated = await provider.updateEvent(
                 acc,
-                event,
+                outgoing,
                 scope: scope,
                 originalStartUtc: _readEpochUtc(item.payloadJson, 'origStart'),
               );
+              _provisioner.verifyWrite(event, updated);
               await events.acknowledgeWrite(item, event, updated);
               if (updated.id != event.id) aliases[event.id] = updated.id;
+              if (pendingMeeting != null) _reportMeeting(updated, true);
             }
           case 'delete':
             if (event != null && event.source.accountId == acc.id) {
@@ -710,8 +734,13 @@ class SyncEngine {
               await events.acknowledgeWrite(item, event, event);
             }
         }
-        await events.removeOutbox(item.id);
+        if (item.op != 'create' && item.op != 'update' || event == null) {
+          await events.removeOutbox(item.id);
+        }
       } catch (e) {
+        if (pendingMeeting != null && item.retryCount == 0) {
+          _reportMeeting(pendingMeeting, false);
+        }
         failure ??= 'Изменение не отправлено: ${_describe(e)}';
         await accounts.recordSyncFailure(
           acc.id,

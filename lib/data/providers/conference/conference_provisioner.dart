@@ -7,6 +7,7 @@ import '../../../domain/models/calendar_event.dart';
 import '../../../domain/models/conference.dart';
 import '../../../domain/models/enums.dart';
 import '../../../domain/providers/yandex_caldav.dart';
+import '../../../services/conference_parser.dart';
 import '../../repositories/event_repository.dart';
 import '../../secure/credential_source.dart';
 import '../calendar/google/google_token.dart';
@@ -58,17 +59,19 @@ class ConferenceProvisioner {
 
   /// Если у [e] «ожидающая» конференция (пустой joinUrl) — заводит её и, для
   /// кросс-аккаунтного случая, возвращает событие с реальной ссылкой (и
-  /// сохраняет его локально). Нативный случай возвращает [e] как есть (встречу
+  /// сохраняет её в задании). Нативный случай возвращает маркер (встречу
   /// заведёт провайдер календаря). Бросает [ConferenceUnavailableException].
   Future<CalendarEvent> ensure(
     CalendarEvent e, {
     required Account target,
     required List<Account> allAccounts,
     required EventRepository events,
+    int? job,
   }) async {
     final conf = e.conference;
     if (conf == null || conf.isReady) return e; // нечего заводить / уже готова
-    final resolved = await resolve(
+    final previous = job == null ? null : await events.provisionedRoom(job);
+    final resolved = previous ?? await resolve(
       conf.type,
       accountId: conf.accountId,
       target: target,
@@ -84,9 +87,22 @@ class ConferenceProvisioner {
       // native request from an arbitrary meeting URL found in DESCRIPTION.
       return e.copyWith(conference: resolved);
     }
-    final updated = e.copyWith(conference: resolved);
-    await events.putLocalDirty(updated);
-    return updated;
+    if (resolved.type != conf.type ||
+        confirmedJoinUrl(conf.type, resolved.joinUrl) == null) {
+      throw ConferenceUnavailableException('Сервис не подтвердил ссылку');
+    }
+    if (job != null && previous == null) await events.rememberRoom(job, resolved);
+    return e.copyWith(conference: ProvisionedConference(resolved));
+  }
+
+  /// Neither a local pending marker nor a different service counts as success.
+  void verifyWrite(CalendarEvent requested, CalendarEvent saved) {
+    final conf = requested.conference;
+    if (conf == null || conf.isReady) return;
+    final result = saved.conference;
+    if (result?.type != conf.type || confirmedJoinUrl(conf.type, result?.joinUrl) == null) {
+      throw ConferenceUnavailableException('${conferenceLabel(conf.type)}: ссылка не подтверждена');
+    }
   }
 
   /// Готовит конференцию [type] для события в календаре [target].
@@ -165,7 +181,7 @@ class ConferenceProvisioner {
         ),
       );
       final m = resp.data as Map<String, dynamic>;
-      final url = m['joinWebUrl'] as String?;
+      final url = confirmedJoinUrl(ConferenceType.teams, m['joinWebUrl']);
       if (url == null || url.isEmpty) {
         throw ConferenceUnavailableException('Teams не вернул ссылку встречи');
       }
@@ -203,7 +219,7 @@ class ConferenceProvisioner {
         ),
       );
       final m = resp.data as Map<String, dynamic>;
-      final url = m['meetingUri'] as String?;
+      final url = confirmedJoinUrl(ConferenceType.meet, m['meetingUri']);
       if (url == null || url.isEmpty) {
         throw ConferenceUnavailableException('Meet не вернул ссылку');
       }
@@ -325,7 +341,7 @@ class ConferenceProvisioner {
         ),
       );
       final m = resp.data as Map<String, dynamic>;
-      final url = m['join_url'] as String?;
+      final url = confirmedJoinUrl(ConferenceType.zoom, m['join_url']);
       if (url == null || url.isEmpty) {
         throw ConferenceUnavailableException('Zoom не вернул join_url');
       }
@@ -367,7 +383,7 @@ class ConferenceProvisioner {
         ),
       );
       final m = resp.data as Map<String, dynamic>;
-      final url = m['join_url'] as String?;
+      final url = confirmedJoinUrl(ConferenceType.telemost, m['join_url']);
       if (url == null || url.isEmpty) {
         throw ConferenceUnavailableException('Telemost не вернул join_url');
       }

@@ -56,6 +56,12 @@ class _Pending extends PendingEditsNotifier {
 void main() {
   const accounts = [
     Account(
+      id: 'm',
+      email: 'm@example.test',
+      displayName: 'Office',
+      provider: ProviderType.graph,
+    ),
+    Account(
       id: 'g',
       email: 'g@example.test',
       displayName: 'Google',
@@ -77,6 +83,8 @@ void main() {
       name: 'Other Google calendar',
       color: 0xff999999,
     ),
+    Calendar(id: 'c4', accountId: 'm', name: 'Office', color: 0xff999999),
+    Calendar(id: 'c5', accountId: 'y', name: 'Personal', color: 0xff999999),
   ];
   late File file;
   late Directory dir;
@@ -173,6 +181,43 @@ void main() {
     );
     await tester.pumpAndSettle();
     return pending;
+  }
+
+  for (final add in [false, true]) {
+    testWidgets('suggest the native host, opt in only (add=$add)', (tester) async {
+      final pending = await pump(tester);
+      Future<void> calendar(String id) async {
+        tester.widget<DropdownButton<String>>(calMenu).onChanged!(id);
+        await tester.pumpAndSettle();
+      }
+
+      final button = find.byKey(const ValueKey('editor-add-native-conference'));
+      expect(button, findsNothing); // saved default for c1
+      await calendar('c3');
+      expect(find.text('Добавить Meet'), findsOneWidget);
+      await calendar('c5');
+      expect(find.text('Добавить Телемост'), findsOneWidget);
+      await calendar('c4');
+      expect(find.text('Добавить Teams'), findsOneWidget);
+      expect(tester.widget<DropdownButton<String?>>(menu).value, isNull);
+      if (add) {
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(button, findsNothing);
+        expect(tester.widget<DropdownButton<String?>>(menu).value, 'teams|m');
+      }
+      await tester.tap(find.text('Готово'));
+      await tester.pumpAndSettle();
+      expect(pending.event!.calendarId, 'c4');
+      if (add) {
+        expect(pending.event!.conference!.accountId, 'm');
+        expect(pending.event!.conference!.type, ConferenceType.teams);
+        expect(pending.event!.conference!.isReady, isFalse);
+      } else {
+        expect(pending.event!.conference, isNull);
+      }
+    });
   }
 
   testWidgets('a guest reviews the proposal instead of staging a rename', (

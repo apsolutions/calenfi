@@ -939,5 +939,23 @@ class L10nZh extends L10n {
   String get detWriteFailed => '更改未发送，已保存在此设备上。详情请查看账户状态。';
 
   @override
+  String detMeetingUnconfirmed(Object label) {
+    return '$label：会议链接尚未确认';
+  }
+
+  @override
+  String detMeetingConfirmed(Object label) {
+    return '$label：会议链接已确认';
+  }
+
+  @override
+  String get calRefreshFinished => '已完成更新检查';
+
+  @override
+  String edAddConference(Object label) {
+    return '添加 $label';
+  }
+
+  @override
   String get detWriteConfirmed => '已与服务器同步';
 }

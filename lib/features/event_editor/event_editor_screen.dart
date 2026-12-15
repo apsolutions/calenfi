@@ -203,6 +203,13 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       _conference = match?.type;
       _conferenceAccountId = match?.accountId;
     }
+    // Only recommend the selected calendar's own host. This must not set
+    // _conference until the user actually chooses to create the call.
+    final owner = cals.where((c) => c.id == _calendarId).firstOrNull;
+    final suggested = _isNew && _conference == null && !_pastingLink &&
+            owner != null && !owner.readOnly
+        ? opts.where((o) => o.accountId == owner.accountId).firstOrNull
+        : null;
     return Column(
       children: [
         // шапка диалога
@@ -295,6 +302,25 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
               if (guest == null) ...[
               _visibilityRow(),
               _conferenceRow(opts),
+              if (suggested != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const ValueKey('editor-add-native-conference'),
+                    icon: const Icon(Icons.video_call_outlined),
+                    label: Text(l10n.edAddConference(
+                      suggested.type == ConferenceType.telemost &&
+                              Localizations.localeOf(context).languageCode == 'ru'
+                          ? 'Телемост'
+                          : suggested.service,
+                    )),
+                    onPressed: () => setState(() {
+                      _followDefault = false;
+                      _conference = suggested.type;
+                      _conferenceAccountId = suggested.accountId;
+                    }),
+                  ),
+                ),
               if (_pastingLink)
                 TextField(
                   key: const ValueKey('editor-telemost-url'),

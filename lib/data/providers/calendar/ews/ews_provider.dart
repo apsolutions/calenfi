@@ -5,6 +5,7 @@ import '../../../../domain/models/account.dart';
 import '../../../../domain/models/attendee.dart';
 import '../../../../domain/models/calendar.dart';
 import '../../../../domain/models/calendar_event.dart';
+import '../../../../domain/models/conference.dart';
 import '../../../../domain/models/enums.dart';
 import '../../../../domain/providers/calendar_provider.dart';
 import '../../../../domain/providers/provider_capabilities.dart';
@@ -14,7 +15,7 @@ import 'ntlm_http.dart';
 ///
 /// NTLM/Autodiscover идут через НАТИВНЫЙ [NtlmHttp] (без подпроцесса curl) —
 /// работает кроссплатформенно, включая Windows и мобилу.
-class EwsProvider implements CalendarProvider {
+class EwsProvider implements DraftCalendarProvider {
   EwsProvider({
     required this.account,
     required this.password,
@@ -239,7 +240,54 @@ class EwsProvider implements CalendarProvider {
   // ───────── запись (EWS SOAP) ─────────
 
   @override
-  Future<CalendarEvent> createEvent(Account a, Calendar c, CalendarEvent e) async {
+  Future<CalendarEvent> createEvent(Account a, Calendar c, CalendarEvent e,
+      {DraftCallback? onDraft}) async {
+    final room = e.conference;
+    if (room is! ProvisionedConference) return _create(e);
+    final previous = e.source.providerEventId;
+    var draft = e;
+    if (previous == null || previous == e.id) {
+      final item = await _create(e.copyWith(attendees: const [],
+          description:descriptionWithConference(e.description,room)));
+      if (item.source.providerEventId == previous) throw StateError('Exchange: нет ItemId');
+      draft = e.copyWith(source:item.source);
+      await onDraft?.call(draft);
+    }
+    return _confirmDraft(draft, room);
+  }
+
+  Future<CalendarEvent> _confirmDraft(CalendarEvent draft, ProvisionedConference room) async {
+    final id = draft.source.providerEventId!;
+    final guests = draft.attendees.where((a) => !a.isOrganizer && !a.isResource).toList();
+    Set<String> emails(List<Attendee> list) => {
+      for (final a in list) if (!a.isOrganizer && !a.isResource) a.email.toLowerCase(),
+    };
+    Future<Set<String>> check() async {
+      final details = (await _fetchDetails([id]))[id];
+      room.verifyBody(details?.body);
+      return emails(details!.attendees);
+    }
+    final current = await check();
+    final wanted = emails(guests);
+    if (const SetEquality<String>().equals(current,wanted)) return draft;
+    if (current.isNotEmpty || draft.source.etag == null) {
+      throw StateError('Exchange: нельзя безопасно добавить участников');
+    }
+    final body = '''${_envelopeOpen('UpdateItem')}
+<m:UpdateItem ConflictResolution="NeverOverwrite" SendMeetingInvitationsOrCancellations="SendToAllAndSaveCopy">
+<m:ItemChanges><t:ItemChange><t:ItemId Id="${_attr(id)}" ChangeKey="${_attr(draft.source.etag!)}"/>
+<t:Updates><t:SetItemField><t:FieldURI FieldURI="calendar:RequiredAttendees"/>
+<t:CalendarItem>${_attendeesXml(guests)}</t:CalendarItem></t:SetItemField></t:Updates>
+</t:ItemChange></m:ItemChanges></m:UpdateItem>${_envelopeClose()}''';
+    final doc = _checked(await _soap(_action('UpdateItem'), body));
+    if (!const SetEquality<String>().equals(await check(),wanted)) {
+      throw StateError('Exchange: состав участников не подтверждён');
+    }
+    final etag = doc.findAllElements('ItemId',namespace:_tns).firstOrNull?.getAttribute('ChangeKey');
+    return draft.copyWith(source:draft.source.copyWith(etag:etag));
+  }
+
+  Future<CalendarEvent> _create(CalendarEvent e) async {
     // Повторы в EWS требуют объёмного <t:Recurrence> — в MVP серии не создаём,
     // чтобы не «терять» правило молча: явная ошибка (её покажет слой синка).
     if (e.recurrenceRule != null && e.recurrenceId == null) {
@@ -300,6 +348,9 @@ ${_attendeesXml(attendees)}
     String set(String field, String ns, String inner) =>
         '<t:SetItemField><t:FieldURI FieldURI="$field"/>'
         '<t:CalendarItem>$inner</t:CalendarItem></t:SetItemField>';
+    final room = e.conference;
+    final description = room is ProvisionedConference
+        ? descriptionWithConference(e.description,room) : e.description;
     final updates = <String>[
       set('item:Subject', 't', '<t:Subject>${_esc(e.title)}</t:Subject>'),
       set('calendar:Start', 't', '<t:Start>${_z(e.startUtc)}</t:Start>'),
@@ -308,8 +359,8 @@ ${_attendeesXml(attendees)}
           '<t:LegacyFreeBusyStatus>${e.showAs == ShowAs.free ? 'Free' : 'Busy'}</t:LegacyFreeBusyStatus>'),
       if (e.location != null)
         set('calendar:Location', 't', '<t:Location>${_esc(e.location!)}</t:Location>'),
-      if (e.description != null)
-        set('item:Body', 't', '<t:Body BodyType="Text">${_esc(e.description!)}</t:Body>'),
+      if (description != null)
+        set('item:Body', 't', '<t:Body BodyType="Text">${_esc(description)}</t:Body>'),
     ].join();
     final body = '''${_envelopeOpen('UpdateItem')}
 <m:UpdateItem ConflictResolution="AutoResolve" SendMeetingInvitationsOrCancellations="${e.myResponse == ResponseStatus.organizer ? 'SendToAllAndSaveCopy' : 'SendToNone'}">
@@ -319,6 +370,9 @@ ${_attendeesXml(attendees)}
 </t:ItemChange></m:ItemChanges></m:UpdateItem>${_envelopeClose()}''';
     final doc = _checked(await _soap(_action('UpdateItem'), body));
     final idEl = doc.findAllElements('ItemId', namespace: _tns).firstOrNull;
+    if (room is ProvisionedConference) {
+      room.verifyBody((await _fetchDetails([id]))[id]?.body);
+    }
     return idEl == null
         ? e
         : e.copyWith(

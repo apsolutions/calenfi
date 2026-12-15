@@ -975,5 +975,23 @@ class L10nRu extends L10n {
       'Изменение не отправлено. Оно сохранено на этом устройстве; подробности — в состоянии аккаунта.';
 
   @override
+  String detMeetingUnconfirmed(Object label) {
+    return '$label: ссылка на встречу пока не подтверждена';
+  }
+
+  @override
+  String detMeetingConfirmed(Object label) {
+    return '$label: ссылка подтверждена';
+  }
+
+  @override
+  String get calRefreshFinished => 'Проверка обновлений завершена';
+
+  @override
+  String edAddConference(Object label) {
+    return 'Добавить $label';
+  }
+
+  @override
   String get detWriteConfirmed => 'Синхронизировано с сервером';
 }

@@ -3,6 +3,7 @@ import 'package:calenfi/data/providers/calendar/ews/ews_provider.dart';
 import 'package:calenfi/data/providers/calendar/ews/ntlm_http.dart';
 import 'package:calenfi/domain/models/account.dart';
 import 'package:calenfi/domain/models/calendar_event.dart';
+import 'package:calenfi/domain/models/conference.dart';
 import 'package:calenfi/domain/models/enums.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -56,6 +57,14 @@ void main() {
         etag: 'v1',
       ),
     );
+  });
+  test('Exchange cannot confirm a room from UpdateItem alone', () async {
+    const url = 'https://zoom.us/j/123456789';
+    final write = event.copyWith(conference: ProvisionedConference(
+        const Conference(type: ConferenceType.zoom,joinUrl:url)));
+    await expectLater(provider.updateEvent(account,write),throwsStateError);
+    expect(http.bodies.first,contains(url));
+    expect(http.bodies.last,contains('<m:GetItem>'));
   });
   test(
     'UpdateItem keeps identity, escapes content and rotates ChangeKey',

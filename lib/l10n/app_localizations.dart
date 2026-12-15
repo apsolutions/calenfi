@@ -1785,6 +1785,30 @@ abstract class L10n {
   /// **'Change not sent. It is saved on this device; see account status for details.'**
   String get detWriteFailed;
 
+  /// No description provided for @detMeetingUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'{label}: meeting link not confirmed yet'**
+  String detMeetingUnconfirmed(Object label);
+
+  /// No description provided for @detMeetingConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'{label}: meeting link confirmed'**
+  String detMeetingConfirmed(Object label);
+
+  /// No description provided for @calRefreshFinished.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh check complete'**
+  String get calRefreshFinished;
+
+  /// No description provided for @edAddConference.
+  ///
+  /// In en, this message translates to:
+  /// **'Add {label}'**
+  String edAddConference(Object label);
+
   /// No description provided for @detWriteConfirmed.
   ///
   /// In en, this message translates to:

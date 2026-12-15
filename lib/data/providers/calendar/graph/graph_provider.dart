@@ -13,9 +13,11 @@ import '../../../../domain/providers/provider_capabilities.dart';
 import '../../../../services/conference_parser.dart';
 import 'graph_token.dart';
 
+part 'graph_teams.dart';
+
 /// Реальный адаптер Office 365 / Outlook через Microsoft Graph (REST).
 /// `calendarView` разворачивает повторы на сервере. Teams создаётся нативно.
-class GraphProvider implements CalendarProvider {
+class GraphProvider implements DraftCalendarProvider {
   GraphProvider({required this.account, required this.token, Dio? dio})
       : _dio = dio ?? Dio() {
     _dio.options
@@ -188,7 +190,11 @@ class GraphProvider implements CalendarProvider {
 
   @override
   Future<CalendarEvent> createEvent(
-      Account acc, Calendar cal, CalendarEvent e) async {
+      Account acc, Calendar cal, CalendarEvent e,
+      {Future<void> Function(CalendarEvent draft)? onDraft}) async {
+    if (_needsTeams(e) || e.conference is ProvisionedConference) {
+      return _createWithConference(acc, cal, e, onDraft);
+    }
     final resp = await _dio.post(
       '$_base/me/calendars/${_calId(cal)}/events',
       data: _toGraph(e),
@@ -235,9 +241,16 @@ class GraphProvider implements CalendarProvider {
         seriesId != id) {
       return _updateSeries(e, seriesId: seriesId, originalStartUtc: originalStartUtc);
     }
+    if (_needsTeams(e)) {
+      if (id == null || id.isEmpty) throw StateError('Teams: нет ID события');
+      return _updateWithTeams(e, id, _toGraph(e), e.source.etag);
+    }
     final response = await _dio.patch('$_base/me/events/$id',
         data: _toGraph(e),
         options: await _opts(contentType: Headers.jsonContentType, etag: e.source.etag));
+    if (e.conference case final ProvisionedConference room) {
+      await _readExternal(id!, room);
+    }
     return e.copyWith(source: e.source.copyWith(etag: response.data['@odata.etag'] as String?));
   }
 
@@ -291,9 +304,16 @@ class GraphProvider implements CalendarProvider {
         remoteEmails.containsAll(localEmails)) {
       payload.remove('attendees');
     }
+    if (_needsTeams(e)) {
+      return _updateWithTeams(e, seriesId, payload, master['@odata.etag'] as String?,
+          series: true);
+    }
     await _dio.patch('$_base/me/events/$seriesId',
         data: payload,
         options: await _opts(contentType: Headers.jsonContentType, etag: master['@odata.etag'] as String?));
+    if (e.conference case final ProvisionedConference room) {
+      await _readExternal(seriesId, room);
+    }
     return e;
   }
 
@@ -400,9 +420,9 @@ class GraphProvider implements CalendarProvider {
     final myResp = _resp(e['responseStatus']?['response'] as String?);
 
     Conference? conf;
-    final join = e['onlineMeeting']?['joinUrl'] as String?;
+    final join = _teamsLink(e);
     if (join != null) {
-      conf = Conference(type: ConferenceType.teams, joinUrl: join);
+      conf = Conference(type: ConferenceType.teams, joinUrl: join, accountId: acc.id);
     } else {
       // Telemost/прочее — парсим из ПОЛНОГО тела: bodyPreview обрезан до 255
       // символов, поэтому ссылка (в конце текста) режется (`/j/9` вместо
@@ -468,7 +488,10 @@ class GraphProvider implements CalendarProvider {
       if (e.recurrenceRule != null && e.recurrenceId == null)
         'recurrence': ?rruleToGraphRecurrence(e.recurrenceRule!, e.startUtc.toUtc()),
       'location': {'displayName': e.location ?? ''},
-      'body': {'contentType': 'text', 'content': body ?? ''},
+      // bodyPreview is not the original HTML. Replacing it removes the
+      // Teams meeting block when changing the time, title or invitees.
+      if (!(conf?.type == ConferenceType.teams && conf?.accountId == account.id))
+        'body': {'contentType': 'text', 'content': body ?? ''},
       // Организатор в Graph — отдельное поле, в участники его не отправляем.
       'attendees': [
           for (final a in e.attendees.where((a) => !a.isOrganizer))

@@ -967,5 +967,23 @@ class L10nDe extends L10n {
       'Änderung nicht gesendet. Sie ist auf diesem Gerät gespeichert; Einzelheiten stehen im Kontostatus.';
 
   @override
+  String detMeetingUnconfirmed(Object label) {
+    return '$label: Besprechungslink noch nicht bestätigt';
+  }
+
+  @override
+  String detMeetingConfirmed(Object label) {
+    return '$label: Meeting-Link bestätigt';
+  }
+
+  @override
+  String get calRefreshFinished => 'Aktualisierung geprüft';
+
+  @override
+  String edAddConference(Object label) {
+    return '$label hinzufügen';
+  }
+
+  @override
   String get detWriteConfirmed => 'Mit dem Server synchronisiert';
 }

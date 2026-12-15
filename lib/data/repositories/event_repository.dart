@@ -5,6 +5,7 @@ import 'package:collection/collection.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/models/calendar_event.dart';
+import '../../domain/models/conference.dart';
 import '../../domain/models/enums.dart';
 import '../../domain/models/merged_event.dart';
 import '../../domain/providers/calendar_provider.dart';
@@ -88,6 +89,17 @@ class EventRepository {
 
   Future<CalendarEvent?> getByReference(String id) =>
       _db.transaction(() async => getById(await resolveEventId(id)));
+
+  /// Follow the server-assigned id even when the details sheet was opened
+  /// before the create operation finished.
+  Stream<CalendarEvent?> watchByReference(String id) => _db.customSelect(
+    'SELECT * FROM events WHERE id = COALESCE('
+    '(SELECT event_id FROM event_id_aliases WHERE old_id = ?), ?)',
+    variables: [Variable.withString(id), Variable.withString(id)],
+    readsFrom: {_db.events},
+  ).watchSingleOrNull().map((row) => row == null
+      ? null
+      : _mapper.toDomain(_db.events.map(row.data)));
 
   /// Never overwrite a local edit made while Yandex was adding invitees.
   Future<void> applyGuestList(CalendarEvent before, CalendarEvent stored) =>
@@ -330,6 +342,21 @@ class EventRepository {
   /// Локальная (оптимистичная) запись правки пользователя (FR-S4).
   Future<void> putLocalDirty(CalendarEvent e) => _putLocal(e, dirty: true);
 
+  /// A calendar can create an appointment before a call has a join URL. Persist its
+  /// identity without acknowledging the queued invitation or losing newer edits.
+  Future<void> rememberDraft(String localId, CalendarEvent draft) =>
+      _db.writeTransaction(() async {
+        final current = await getById(localId);
+        if (current == null || current.calendarId != draft.calendarId ||
+            current.source.accountId != draft.source.accountId) {
+          throw StateError('Calendar changed while creating the meeting');
+        }
+        await rekeyLocalDirtyAndOutbox(
+          localId,
+          current.withLocalId(draft.id).copyWith(source: draft.source),
+        );
+      });
+
   /// Атомарно меняет локальный id после create/update в провайдере
   /// и перенацеливает ВСЮ оставшуюся цепочку Outbox. Без этого
   /// второй `update`/последующий `delete` всё ещё ссылался бы на
@@ -451,6 +478,25 @@ class EventRepository {
       'resp': response.index,
       'previousResponse': current.myResponse.index,
     });
+  });
+
+  /// A standalone room can outlive a failed calendar write. Remember it on
+  /// this job only: the UI and later edits must not see an unconfirmed link.
+  Future<Conference?> provisionedRoom(int job) async {
+    final row = await (_db.select(_db.outbox)..where((o) => o.id.equals(job))).getSingle();
+    final room = jsonDecode(row.payloadJson)['room'];
+    if (room == null) return null;
+    return Conference(type: ConferenceType.values.byName(room['type']),
+        joinUrl: room['url'], meetingId: room['id'], password: room['password']);
+  }
+
+  Future<void> rememberRoom(int job, Conference room) => _db.writeTransaction(() async {
+    final row = await (_db.select(_db.outbox)..where((o) => o.id.equals(job))).getSingle();
+    final payload = jsonDecode(row.payloadJson) as Map<String, dynamic>;
+    payload['room'] = {'type': room.type.name, 'url': room.joinUrl,
+                       'id': room.meetingId, 'password': room.password};
+    await (_db.update(_db.outbox)..where((o) => o.id.equals(job)))
+        .write(OutboxCompanion(payloadJson: Value(jsonEncode(payload))));
   });
 
   CalendarEvent eventForOperation(OutboxData item, CalendarEvent current) {

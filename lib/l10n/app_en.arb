@@ -510,5 +510,9 @@
   },
   "detWritePending": "Change not yet confirmed by the server",
   "detWriteFailed": "Change not sent. It is saved on this device; see account status for details.",
+  "detMeetingUnconfirmed": "{label}: meeting link not confirmed yet",
+  "detMeetingConfirmed": "{label}: meeting link confirmed",
+  "calRefreshFinished": "Refresh check complete",
+  "edAddConference": "Add {label}",
   "detWriteConfirmed": "Synced with the server"
 }

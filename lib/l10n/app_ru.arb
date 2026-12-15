@@ -280,5 +280,9 @@
   "setNotesLocalOnly": "Только на этом устройстве. Переподключите Google-аккаунт, чтобы они синхронизировались через Google Tasks.",
   "detWritePending": "Изменение ещё не подтверждено сервером",
   "detWriteFailed": "Изменение не отправлено. Оно сохранено на этом устройстве; подробности — в состоянии аккаунта.",
+  "detMeetingUnconfirmed": "{label}: ссылка на встречу пока не подтверждена",
+  "detMeetingConfirmed": "{label}: ссылка подтверждена",
+  "calRefreshFinished": "Проверка обновлений завершена",
+  "edAddConference": "Добавить {label}",
   "detWriteConfirmed": "Синхронизировано с сервером"
 }

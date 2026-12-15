@@ -32,7 +32,32 @@ class Conference {
 
   /// Реальная (уже заведённая) конференция — есть ссылка. Пустой [joinUrl]
   /// означает «ожидает провижининга / нативная».
-  bool get isReady => joinUrl.isNotEmpty;
+  bool get isReady => joinUrl.trim().isNotEmpty;
+
+  String? get readyUrl => isReady ? joinUrl : null;
+}
+
+/// Only used during an outgoing write. An external room already exists,
+/// but the target calendar must still confirm the link in the invitation.
+class ProvisionedConference extends Conference {
+  ProvisionedConference(Conference room)
+    : super(
+        type: room.type,
+        joinUrl: room.joinUrl,
+        meetingId: room.meetingId,
+        password: room.password,
+        accountId: room.accountId,
+      );
+
+  void verifyBody(String? body) {
+    final text = body?.replaceAll('&amp;', '&') ?? '';
+    final match = RegExp('${RegExp.escape(joinUrl)}(?=[\\s<>"\']|\$)');
+    if (!match.hasMatch(text)) {
+      throw StateError(
+        '${conferenceLabel(type)}: календарь не подтвердил ссылку в событии',
+      );
+    }
+  }
 }
 
 /// Человекочитаемое имя типа конференции (для встраивания ссылки в тело).
@@ -61,7 +86,9 @@ String? descriptionWithConference(String? description, Conference? conf) {
 
 /// Strip only the invitation line Calenfi generated, never user-authored prose.
 String? withoutConferenceLine(String? description, Conference? previous) {
-  if (description == null || previous == null || !previous.isReady) return description;
+  if (description == null || previous == null || !previous.isReady) {
+    return description;
+  }
   final line = descriptionWithConference(null, previous)!;
   if (description == line) return null;
   for (final separator in ['\n\n', '\r\n\r\n']) {

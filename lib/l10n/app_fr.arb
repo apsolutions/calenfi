@@ -280,5 +280,9 @@
   "setNotesLocalOnly": "Uniquement sur cet appareil. Reconnectez un compte Google pour les synchroniser via Google Tasks.",
   "detWritePending": "Modification pas encore confirmée par le serveur",
   "detWriteFailed": "Modification non envoyée. Elle est enregistrée sur cet appareil ; consultez l’état du compte pour les détails.",
+  "detMeetingUnconfirmed": "{label} : lien de réunion pas encore confirmé",
+  "detMeetingConfirmed": "{label} : lien de réunion confirmé",
+  "calRefreshFinished": "Vérification terminée",
+  "edAddConference": "Ajouter {label}",
   "detWriteConfirmed": "Synchronisé avec le serveur"
 }

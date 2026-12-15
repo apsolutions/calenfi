@@ -962,5 +962,23 @@ class L10nEn extends L10n {
       'Change not sent. It is saved on this device; see account status for details.';
 
   @override
+  String detMeetingUnconfirmed(Object label) {
+    return '$label: meeting link not confirmed yet';
+  }
+
+  @override
+  String detMeetingConfirmed(Object label) {
+    return '$label: meeting link confirmed';
+  }
+
+  @override
+  String get calRefreshFinished => 'Refresh check complete';
+
+  @override
+  String edAddConference(Object label) {
+    return 'Add $label';
+  }
+
+  @override
   String get detWriteConfirmed => 'Synced with the server';
 }

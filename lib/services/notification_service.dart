@@ -252,7 +252,7 @@ class NotificationService {
     final hm =
         '${localStart.hour.toString().padLeft(2, '0')}:'
         '${localStart.minute.toString().padLeft(2, '0')}';
-    final joinUrl = e.conference?.joinUrl;
+    final joinUrl = e.conference?.readyUrl;
 
     final lead = late
         ? (e.startUtc.isAfter(now)

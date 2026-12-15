@@ -42,6 +42,15 @@ class SyncResult {
   final DateRange? fullWindow;
 }
 
+typedef DraftCallback = Future<void> Function(CalendarEvent draft);
+
+/// Persist the identity before verifying the link or sending invitations.
+abstract interface class DraftCalendarProvider implements CalendarProvider {
+  @override
+  Future<CalendarEvent> createEvent(Account acc, Calendar cal, CalendarEvent e,
+      {DraftCallback? onDraft});
+}
+
 /// Единый интерфейс источника календарей (docs/architecture.md §6).
 ///
 /// Конкретные адаптеры (Google, Graph, CalDAV, EWS) скрывают различия

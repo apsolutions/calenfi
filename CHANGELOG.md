@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.34] - 2026-12-16
+
+### Added
+- Offer a one-click option to add the selected calendar's own video service when no call is selected. The suggestion does not create a call until you choose it.
+- Show a separate confirmation for Teams, Google Meet, Telemost and Zoom links. The event details update as soon as the link is ready, even if the calendar assigns a new event ID.
+
+### Fixed
+- Check the saved meeting before inviting guests to a new video event. A successful calendar write alone no longer counts as a confirmed call.
+- Wait for Google Meet to finish creating the room, verify Telemost links returned by Yandex and check externally created links in the calendar invitation.
+- Reuse saved draft IDs and room links on retries. Keep unconfirmed changes in the outgoing queue and hide join actions until a link is available.
+
 ## [0.3.33] - 2026-12-14
 
 ### Added
@@ -752,7 +763,8 @@ First public release.
   (libsecret / Keychain / DPAPI), with an encrypted-at-rest file fallback and
   `flutter_secure_storage` on mobile.
 
-[Unreleased]: https://github.com/apsolutions/calenfi/compare/v0.3.33...HEAD
+[Unreleased]: https://github.com/apsolutions/calenfi/compare/v0.3.34...HEAD
+[0.3.34]: https://github.com/apsolutions/calenfi/compare/v0.3.33...v0.3.34
 [0.3.33]: https://github.com/apsolutions/calenfi/compare/v0.3.31...v0.3.33
 [0.3.31]: https://github.com/apsolutions/calenfi/compare/v0.3.30...v0.3.31
 [0.3.4]: https://github.com/apsolutions/calenfi/compare/v0.3.3...v0.3.4

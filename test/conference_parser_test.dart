@@ -21,6 +21,13 @@ void main() {
       expect(c?.type, ConferenceType.teams);
     });
 
+    test('распознаёт короткую ссылку Teams с кодом входа', () {
+      const url = 'https://teams.microsoft.com/meet/123456789?p=test';
+      final c = parser.parse('Join: <a href="$url">Join now</a>');
+      expect(c?.type, ConferenceType.teams);
+      expect(c?.joinUrl, url);
+    });
+
     test('распознаёт Google Meet + код', () {
       final c = parser.parse('Видео: https://meet.google.com/abc-defg-hij');
       expect(c?.type, ConferenceType.meet);
